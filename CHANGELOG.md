@@ -1,5 +1,30 @@
 # 📗 CHANGELOG — Backend (FastAPI / MySQL)
 
+## [Unreleased]
+
+### Added
+- Gestión de usuarios para administradores: editar datos y rol, inhabilitar/reactivar y resetear contraseña (`PATCH /usuarios/{id}`, `/estado`, `/password`).
+- Catálogo administrable de tipos de problema SLA (`GET/POST/PATCH /sla-tipos-problema`).
+- Catálogo administrable de tipos de dispositivo (`GET/POST/PATCH /tipos-dispositivo`); el tipo de equipo de un dispositivo se valida contra el catálogo.
+- Registro de auditoría de acciones administrativas con consulta cronológica (`GET /auditoria`).
+- `GET /usuarios?incluir_inactivos=true` (solo admin) con correo, departamento y estado.
+- Matriz de permisos por rol documentada en `CONTEXTO.md`.
+
+### Changed
+- `POST /usuarios` ahora exige sesión de administrador (antes estaba abierto) y valida rol, contraseña y duplicados.
+- Un usuario inhabilitado no puede iniciar sesión y pierde el acceso de inmediato aunque su sesión siga vigente; los cambios de rol también aplican al instante.
+- El listado de usuarios por defecto solo incluye usuarios activos, por lo que los inhabilitados dejan de aparecer como técnicos asignables.
+
+### Fixed
+- Un usuario sin permiso ya no puede cambiar el estado (cerrar/reabrir) de un ticket: la API responde 403.
+- Un usuario ya no puede editar tickets de otros usuarios.
+
+### Notes
+- Requiere script SQL previo al despliegue: columna `usuarios.activo`, tabla `auditoria_admin` (si aún no existen) y tabla `tipos_dispositivo` con los tipos actuales del inventario. Se entrega con el cierre de la card.
+- Cierra las cards "Funciones completas para admin" y "Restringir acciones de ticket por usuario".
+
+---
+
 ## [1.5.0] — 2026-07-08
 
 ### Added

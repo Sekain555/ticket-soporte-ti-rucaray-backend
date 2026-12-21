@@ -471,9 +471,17 @@ def editar_ticket(id_ticket: int, campos: dict, id_usuario: int, rol: str):
         conn.close()
         raise ValueError(f"Ticket {id_ticket} no encontrado")
 
-    # Usuarios solo pueden editar tickets abiertos
-    if rol not in ("admin", "soporte") and ticket_actual["estado"] != "abierto":
-        raise PermissionError("Solo puedes editar tickets abiertos")
+    # Usuarios solo pueden editar sus propios tickets, y solo mientras estén abiertos
+    if rol not in ("admin", "soporte"):
+        error = None
+        if ticket_actual["id_usuario"] != id_usuario:
+            error = "Solo puedes editar tus propios tickets"
+        elif ticket_actual["estado"] != "abierto":
+            error = "Solo puedes editar tickets abiertos"
+        if error:
+            cursor.close()
+            conn.close()
+            raise PermissionError(error)
 
     set_sql = ", ".join([f"{k} = %s" for k in campos_validos.keys()])
     valores = list(campos_validos.values()) + [id_ticket]
