@@ -33,10 +33,10 @@ Incluye **autenticación JWT**, **control de acceso basado en roles** y **audito
 - Estados disponibles: **abierto, en_progreso, cerrado**.  
 - Control de acceso basado en roles:  
   - `admin` y `soporte` → ven todos los tickets.  
-  - `usuario` → solo ve sus propios tickets.  
+  - `usuario_rucaray` → solo ve sus propios tickets.  
 
 ### 🔐 Autenticación y Seguridad
-- Autenticación JWT con expiración de **2 horas**.  
+- Autenticación JWT con expiración de **8 horas**.  
 - Encriptación de contraseñas con **bcrypt**.  
 - Middleware CORS configurado para entorno local.  
 
@@ -98,17 +98,26 @@ SECRET_KEY=tu_clave_secreta_jwt
 
 Requisitos: Python 3.10+, pip y MySQL en ejecución.
 
-```bash
-pip install fastapi uvicorn python-jose[cryptography] bcrypt python-dotenv mysql-connector-python
+Crea el entorno virtual dentro de la carpeta del proyecto e instala las dependencias fijadas:
+
+```powershell
+python -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
+
+> Si mueves o renombras la carpeta del proyecto, recrea el `venv`: los ejecutables de `venv\Scripts` (como `uvicorn.exe`) guardan la ruta absoluta donde se crearon y dejan de funcionar.
 
 ---
 
 ## ▶️ Ejecución
 
-```bash
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+Desde la carpeta del backend, usando el Python del `venv` (no depende de la ruta del lanzador `uvicorn.exe` ni de tener el entorno activado):
+
+```powershell
+.\venv\Scripts\python.exe -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
+
+El frontend se levanta con `ionic serve` (puerto 8100, el que permite el CORS del backend).
 
 Por defecto, la API se ejecuta en:  
 ```
@@ -121,13 +130,13 @@ http://127.0.0.1:8000
 
 - **admin** → Acceso completo a todos los tickets.  
 - **soporte** → Acceso completo a todos los tickets.  
-- **usuario** → Solo puede ver y gestionar sus propios tickets.  
+- **usuario_rucaray** → Solo puede ver y gestionar sus propios tickets.  
 
 ---
 
 ## 🔒 Seguridad
 
-- Tokens JWT con expiración de **2 horas**.  
+- Tokens JWT con expiración de **8 horas**. En cada request se valida contra la BD que el usuario siga activo y se usa su rol vigente.  
 - Contraseñas seguras con **bcrypt**.  
 - CORS habilitado para desarrollo local (compatible con frontend Ionic/Angular).  
 

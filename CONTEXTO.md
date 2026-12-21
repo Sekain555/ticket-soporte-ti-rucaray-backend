@@ -13,8 +13,8 @@
 | bcrypt | Latest | Hash de contraseñas |
 | python-dotenv | Latest | Variables de entorno desde `.env` |
 
-**Versión actual:** `1.3.0`
-**Compatibilidad frontend:** `1.4.0`
+**Versión actual:** `1.5.0` (el trabajo del panel admin queda en `[Unreleased]` del CHANGELOG)
+**Compatibilidad frontend:** `1.6.0`
 
 ---
 
@@ -33,7 +33,12 @@ main.py (API Gateway)
     ├── cambios_estado.py     → Historial de cambios de estado de tickets
     ├── mantenciones.py       → CRUD mantenciones + validación de conflictos
     ├── mantencion_feed.py    → Registro de actividades de mantenciones
-    └── dispositivos.py       → CRUD inventario de dispositivos informáticos
+    ├── dispositivos.py       → CRUD inventario de dispositivos informáticos
+    ├── tipos_dispositivo.py  → Catálogo de tipos de dispositivo (alimenta tipo_equipo)
+    ├── sla.py                → CRUD del catálogo sla_tipos_problema
+    ├── auditoria.py          → Registro y lectura de acciones administrativas
+    ├── notificaciones.py     → Notificaciones in-app
+    └── menciones.py          → Menciones @ en comentarios
 ```
 
 Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y delega lógica.
@@ -54,7 +59,11 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 | `sla_cumplimiento` | Evaluación SLA por cada cierre de ticket |
 | `mantenciones` | Agenda de mantenciones con estados y asignación de técnico |
 | `mantencion_feed` | Registro de actividades de mantenciones |
-| `dispositivos` | Inventario de dispositivos informáticos (PCs y Notebooks) |
+| `dispositivos` | Inventario de dispositivos informáticos |
+| `tipos_dispositivo` | Catálogo de tipos válidos de equipo (`nombre` único, `activo`). `dispositivos.tipo_equipo` sigue siendo VARCHAR y se valida contra este catálogo |
+| `auditoria_admin` | Acciones administrativas: quién, qué acción, sobre qué entidad, detalle, cuándo |
+| `notificaciones` | Notificaciones in-app por usuario |
+| `menciones` | Usuarios mencionados con @ en comentarios |
 
 ---
 
@@ -81,11 +90,12 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 | `id_usuario` | INT PK | |
 | `usuario` | VARCHAR | Username único |
 | `contrasena` | VARCHAR | Hash bcrypt con salt único |
-| `rol` | ENUM | `admin`, `soporte`, `usuario` |
+| `rol` | ENUM | `admin`, `soporte`, `usuario_rucaray` (el rol de usuario final se llama `usuario_rucaray` en BD y API; en la UI se muestra como "usuario") |
 | `nombre` | VARCHAR | |
 | `apellido` | VARCHAR | |
 | `departamento` | VARCHAR | |
 | `puesto` | VARCHAR | |
+| `activo` | TINYINT | 1 = activo, 0 = inhabilitado (soft delete). Un inhabilitado no puede iniciar sesión y su token deja de ser válido de inmediato |
 
 ### Mantención
 | Campo | Tipo | Notas |
@@ -138,8 +148,11 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 | GET | `/` | ❌ | Estado de la API |
 | GET | `/version` | ❌ | Versión actual |
 | POST | `/login` | ❌ | Autenticación → retorna JWT |
-| POST | `/usuarios` | ❌ | Crear usuario (solo Postman) |
-| GET | `/usuarios` | ✅ | Listar usuarios |
+| POST | `/usuarios` | ✅ admin | Crear usuario (valida rol, contraseña ≥ 6, duplicados → 409) |
+| GET | `/usuarios` | ❌ | Listar usuarios activos (datos básicos). Con `incluir_inactivos=true` exige admin y devuelve todos con correo, departamento y `activo` |
+| PATCH | `/usuarios/{id}` | ✅ admin | Editar nombre, apellido, correo, departamento, puesto, rol. No permite cambiar el propio rol |
+| PATCH | `/usuarios/{id}/estado` | ✅ admin | Inhabilitar / reactivar. No permite inhabilitarse a sí mismo |
+| PATCH | `/usuarios/{id}/password` | ✅ admin | Resetear contraseña (≥ 6 caracteres) |
 
 ### Tickets
 | Método | Endpoint | Auth | Descripción |
@@ -148,12 +161,23 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 | GET | `/tickets/` | ✅ | Listar tickets (filtrado por rol, búsqueda, paginación) |
 | GET | `/tickets/{id}` | ❌ | Obtener ticket específico |
 | PATCH | `/tickets/{id}` | ✅ | Editar campos del ticket (control por rol) |
-| PATCH | `/tickets/{id}/estado` | ✅ | Actualizar estado + evaluación SLA |
+| PATCH | `/tickets/{id}/estado` | ✅ admin/soporte | Actualizar estado + evaluación SLA (rol `usuario_rucaray` → 403) |
 | PATCH | `/tickets/{id}/tipo-problema` | ✅ | Actualizar categoría + recalcular SLA |
 | POST | `/tickets/{id}/feed` | ❌ | Agregar comentario al feed |
 | GET | `/tickets/{id}/feed` | ❌ | Listar feed del ticket |
 | POST | `/tickets/{id}/cambios-estado` | ❌ | Registrar cambio de estado |
 | GET | `/tickets/{id}/cambios-estado` | ❌ | Listar historial de estados |
+
+### Administración y catálogos (solo admin, salvo lecturas indicadas)
+| Método | Endpoint | Auth | Descripción |
+|---|---|---|---|
+| GET | `/auditoria` | ✅ admin | Lista cronológica de acciones administrativas (`limit`, `offset`) |
+| GET | `/sla-tipos-problema` | ✅ admin/soporte | Listar tipos de SLA (`solo_activos`) |
+| POST | `/sla-tipos-problema` | ✅ admin | Crear tipo (tiempos enteros > 0, mínimo ≤ máximo) |
+| PATCH | `/sla-tipos-problema/{id}` | ✅ admin | Editar / activar / desactivar |
+| GET | `/tipos-dispositivo` | ✅ cualquier rol | Listar catálogo (`solo_activos`) |
+| POST | `/tipos-dispositivo` | ✅ admin | Crear tipo de dispositivo |
+| PATCH | `/tipos-dispositivo/{id}` | ✅ admin | Renombrar (actualiza `dispositivos.tipo_equipo`) o activar/desactivar |
 
 ### Mantenciones
 | Método | Endpoint | Auth | Descripción |
@@ -171,8 +195,8 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 |---|---|---|---|
 | GET | `/dispositivos/` | ✅ | Listar dispositivos (filtro por tipo y área) |
 | GET | `/dispositivos/{id}` | ✅ | Obtener dispositivo específico |
-| POST | `/dispositivos/` | ✅ | Crear dispositivo (admin/soporte) |
-| PATCH | `/dispositivos/{id}` | ✅ | Actualizar dispositivo (admin/soporte) |
+| POST | `/dispositivos/` | ✅ | Crear dispositivo (admin/soporte). `tipo_equipo` debe existir y estar activo en el catálogo |
+| PATCH | `/dispositivos/{id}` | ✅ | Actualizar dispositivo (admin/soporte). Mismo criterio de `tipo_equipo` |
 
 ---
 
@@ -183,6 +207,7 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 - **Payload del token:** `{ sub: id_usuario, usuario: username, rol: rol, exp: timestamp }`
 - **Header requerido:** `Authorization: Bearer <token>`
 - **Contraseñas:** bcrypt con salt único por usuario
+- **Validación contra BD:** en cada request autenticado se consulta `usuarios.activo` y `usuarios.rol`; el rol efectivo es el de la BD, no el del token. Inhabilitar a un usuario o cambiarle el rol aplica de inmediato
 
 ---
 
@@ -192,11 +217,34 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 |---|---|---|---|
 | `admin` | Todos + todas las operaciones | Todas + gestión | CRUD completo |
 | `soporte` | Todos + todas las operaciones | Todas + gestión | CRUD completo |
-| `usuario` | Solo los propios (edición solo si abiertos) | Solo las propias | Solo lectura |
+| `usuario_rucaray` | Solo los propios (edición solo si abiertos) | Solo las propias | Solo lectura |
 
 ---
 
+### Matriz de permisos por rol (fuente de verdad)
+
+Toda card nueva debe **respetar esta matriz** en sus criterios de aceptación: la regla se aplica en el backend (la UI solo oculta controles) y cualquier cambio se refleja aquí en el mismo PR.
+
+| Acción | admin | soporte | usuario (`usuario_rucaray`) |
+|---|---|---|---|
+| Crear ticket | ✅ | ✅ | ✅ |
+| Ver listado de tickets | Todos | Todos | Solo los propios |
+| Editar ticket | Todos los campos (título, descripción, prioridad, dispositivo, tipo de problema) | Igual que admin | Solo título, descripción y dispositivo, **solo de sus tickets y solo si están abiertos** |
+| Cambiar estado (cerrar / reabrir / en progreso / resuelto) | ✅ | ✅ | ❌ |
+| Cambiar tipo de problema (recalcula SLA) | ✅ | ✅ | ❌ |
+| Asignar ticket | A cualquier admin/soporte | Solo a sí mismo | ❌ |
+| Crear / ver mantenciones | ✅ todas | ✅ todas | Solo las propias |
+| Cambiar estado / reprogramar mantención | ✅ | ✅ | ❌ |
+| Inventario de dispositivos | CRUD | CRUD | Solo lectura |
+| Catálogos (SLA, tipos de dispositivo) | CRUD | Solo lectura de SLA | ❌ |
+| Gestión de usuarios, auditoría | ✅ | ❌ | ❌ |
+
+Excepciones conocidas (deuda, ver pendientes): `GET /tickets/{id}`, el feed y `cambios-estado` de tickets no exigen autenticación.
+
 ## Auditoría automática
+
+**Administrativa (`auditoria_admin`):** crear, editar, inhabilitar y reactivar usuarios, cambio de rol, reset de contraseña, y alta/edición de tipos de SLA y de dispositivo. Solo lectura vía `GET /auditoria`.
+
 
 **Tickets:**
 - `ticket_feed` → log de toda actividad (creación, comentarios, cambios, ediciones)
@@ -294,9 +342,13 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 - Notificaciones in-app (polling + BD + campana + badge + popover + sonido)
 - Notificaciones por email (SMTP plantaloslirios.cl — tickets y mantenciones)
 - Etiquetar usuarios en comentarios @ (menciones con modal, notificación y email diferenciado)
+- Panel admin: crear, editar, inhabilitar/reactivar usuarios y resetear contraseña (`POST /usuarios` ya no está abierto)
+- Catálogos administrables: tipos de SLA y tipos de dispositivo
+- Auditoría administrativa con vista de solo lectura
+- Restricción de acciones por rol aplicada en backend (cambio de estado y edición de tickets ajenos) + matriz de permisos documentada
 
 ### BACKLOG
-- Proteger endpoints sin autenticación (`GET /tickets/{id}`, feed, cambios-estado)
+- Proteger endpoints sin autenticación (`GET /tickets/{id}`, feed, cambios-estado). Nota: `POST /tickets/{id}/feed` toma `id_usuario` del body
 - Mover CORS a variables de entorno
 - Registro Histórico de Cumplimiento SLA
 - Cálculo Automático del KPI de Resolución TI
@@ -309,7 +361,9 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ## Pendientes técnicos conocidos
 
 - `GET /tickets/{id}` no requiere autenticación — pendiente proteger
-- Endpoints de feed y cambios-estado no requieren auth — pendiente revisar
+- Endpoints de feed y cambios-estado no requieren auth — pendiente revisar. `POST /tickets/{id}/feed` confía en el `id_usuario` enviado en el body
+- `GET /usuarios` (listado básico) no requiere auth
+- El esquema de BD no está versionado en el repo: los cambios de tabla se aplican a mano (script SQL entregado con cada card)
 - CORS hardcodeado en `main.py` — pendiente mover a `.env`
 
 ---
@@ -327,6 +381,9 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 | tiempo_objetivo_horas en ticket | Preserva historial SLA aunque cambie configuración futura |
 | Serialización en repository | Evita errores de tipo timedelta/date en respuestas JSON |
 | Validación en FE y BE | FE es primera línea (UX); BE es última línea (seguridad) |
+| Validar `activo` y `rol` contra BD en cada request | El JWT dura 8 h; sin esto, inhabilitar un usuario o bajarle el rol no tendría efecto hasta que expire |
+| Catálogo de tipos de dispositivo sin FK | `dispositivos.tipo_equipo` sigue siendo VARCHAR (sin migración riesgosa de datos); se valida contra el catálogo al crear/editar y el renombre propaga el cambio |
+| Soft delete de usuarios (`activo`) | Preserva el historial de tickets, feed y auditoría |
 
 ---
 
