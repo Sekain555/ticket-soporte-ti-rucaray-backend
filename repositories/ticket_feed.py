@@ -3,6 +3,7 @@ from repositories import notificaciones as notif_repo
 from services.email import enviar_email_multiples
 from templates.email_templates import template_comentario, template_mencion
 from repositories import menciones as menciones_repo
+from repositories import eventos
 import re
 
 # Agregar un registro al feed (comentario o actividad)
@@ -70,7 +71,10 @@ def agregar_comentario(id_ticket, tipo, id_usuario=None, detalle=None):
 
     cursor.close()
     conn.close()
-    
+
+    if tipo == 'comentario':
+        eventos.registrar_evento(id_usuario, 'ticket_comentario', id_ticket, detalle)
+
     # Notificar solo si es comentario
     if tipo == 'comentario' and ticket:
         destinatarios_normales = list({ticket['id_usuario'], ticket.get('id_asignado')} - {None, id_usuario})

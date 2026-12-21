@@ -4,6 +4,7 @@ from repositories import notificaciones as notif_repo
 from services.email import enviar_email_multiples
 from templates.email_templates import template_comentario
 from repositories import menciones as menciones_repo
+from repositories import eventos
 import re
 
 
@@ -73,6 +74,10 @@ def agregar_evento(id_mantencion: int, id_usuario: int, tipo: str, detalle: str)
 
     cursor.close()
     conn.close()
+
+    accion = eventos.ACCION_POR_TIPO_FEED_MANTENCION.get(tipo)
+    if accion:
+        eventos.registrar_evento(id_usuario, accion, id_mantencion, detalle)
 
     # Notificar solo si es comentario
     if tipo == 'comentario' and mantencion:
