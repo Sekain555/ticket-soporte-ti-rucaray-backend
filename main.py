@@ -533,7 +533,7 @@ def editar_ticket_endpoint(id_ticket: int, data: dict, request: Request):
             rol=current_user["rol"],
         )
         ticket = tickets.obtener_ticket(id_ticket)
-        return ticket
+        return _ticket_con_disponibilidad(ticket)
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
