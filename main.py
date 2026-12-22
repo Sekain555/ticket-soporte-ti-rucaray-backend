@@ -1,3 +1,4 @@
+from datetime import datetime
 from fastapi import FastAPI, HTTPException, Request, Query
 from fastapi.middleware.cors import CORSMiddleware
 from mysql.connector import errors as mysql_errors
@@ -12,6 +13,7 @@ from repositories import (
     auditoria,
     sla,
     tipos_dispositivo,
+    eventos,
 )
 from services import auth
 from version import __version__
@@ -227,6 +229,53 @@ def listar_auditoria_endpoint(
     if current_user["rol"] != "admin":
         raise HTTPException(status_code=403, detail="No autorizado")
     return auditoria.listar_auditoria(limit=limit, offset=offset)
+
+
+# Catálogo de acciones del historial (filtros y etiquetas)
+@app.get("/historial/acciones")
+def listar_acciones_historial_endpoint(request: Request):
+    auth.obtener_payload(request)
+    return eventos.listar_acciones()
+
+
+# Historial de acciones de un usuario (el propio, o cualquiera si es admin)
+@app.get("/usuarios/{id_usuario}/historial")
+def historial_usuario_endpoint(
+    id_usuario: int,
+    request: Request,
+    accion: str = Query(None),
+    entidad_tipo: str = Query(None),
+    desde: str = Query(None, description="YYYY-MM-DD"),
+    hasta: str = Query(None, description="YYYY-MM-DD"),
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+):
+    current_user = auth.obtener_usuario_desde_request(request)
+    if current_user["rol"] != "admin" and current_user["id_usuario"] != id_usuario:
+        raise HTTPException(status_code=403, detail="No autorizado")
+
+    if accion and accion not in eventos.ACCIONES:
+        raise HTTPException(status_code=400, detail="Acción inválida")
+    if entidad_tipo and entidad_tipo not in eventos.ENTIDADES:
+        raise HTTPException(status_code=400, detail="Tipo de entidad inválido")
+    for nombre, valor in (("desde", desde), ("hasta", hasta)):
+        if valor:
+            try:
+                datetime.strptime(valor, "%Y-%m-%d")
+            except ValueError:
+                raise HTTPException(
+                    status_code=400, detail=f"Fecha '{nombre}' inválida, usa AAAA-MM-DD"
+                )
+
+    return eventos.listar_eventos_usuario(
+        id_usuario=id_usuario,
+        accion=accion,
+        entidad_tipo=entidad_tipo,
+        desde=desde,
+        hasta=hasta,
+        limit=limit,
+        offset=offset,
+    )
 
 
 # Listar usuarios
@@ -685,6 +734,13 @@ def crear_dispositivo_endpoint(data: dict, request: Request):
             raise HTTPException(status_code=403, detail="No autorizado")
         _validar_tipo_equipo(data.get("tipo_equipo"))
         id_dispositivo = dispositivos.crear_dispositivo(data)
+        nombre = data.get("nombre_asignado") or data.get("nombre_equipo") or "sin nombre"
+        eventos.registrar_evento(
+            current_user["id_usuario"],
+            "dispositivo_creado",
+            id_dispositivo,
+            f"Dispositivo creado: {nombre} ({data.get('tipo_equipo')})",
+        )
         return {"id_dispositivo": id_dispositivo}
     except HTTPException:
         raise
@@ -701,6 +757,13 @@ def actualizar_dispositivo_endpoint(id_dispositivo: int, data: dict, request: Re
         if "tipo_equipo" in data:
             _validar_tipo_equipo(data["tipo_equipo"])
         dispositivos.actualizar_dispositivo(id_dispositivo, data)
+        campos = ", ".join(k for k in data.keys() if k in dispositivos.CAMPOS_EDITABLES)
+        eventos.registrar_evento(
+            current_user["id_usuario"],
+            "dispositivo_editado",
+            id_dispositivo,
+            f"Campos actualizados: {campos}",
+        )
         return {"status": "actualizado", "id_dispositivo": id_dispositivo}
     except HTTPException:
         raise

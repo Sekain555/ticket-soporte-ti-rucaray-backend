@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Added
+- Historial de acciones por usuario: cada usuario puede consultar el suyo y el admin el de cualquiera, con paginación y filtros por acción, tipo de entidad y fechas (`GET /usuarios/{id}/historial`, `GET /historial/acciones`).
+- Registro de acciones sobre tickets (crear, comentar, cambiar estado, editar, cambiar tipo de problema, asignar), dispositivos (crear, editar) y mantenciones (crear, comentar, cambiar estado, reprogramar).
 - Gestión de usuarios para administradores: editar datos y rol, inhabilitar/reactivar y resetear contraseña (`PATCH /usuarios/{id}`, `/estado`, `/password`).
 - Catálogo administrable de tipos de problema SLA (`GET/POST/PATCH /sla-tipos-problema`).
 - Catálogo administrable de tipos de dispositivo (`GET/POST/PATCH /tipos-dispositivo`); el tipo de equipo de un dispositivo se valida contra el catálogo.
@@ -21,6 +23,7 @@
 
 ### Notes
 - Requiere script SQL previo al despliegue: columna `usuarios.activo`, tabla `auditoria_admin` (si aún no existen) y tabla `tipos_dispositivo` con los tipos actuales del inventario. Se entrega con el cierre de la card.
+- Requiere además la tabla `auditoria_eventos` y el traslado del historial existente de tickets y mantenciones (script SQL entregado con la card del historial).
 - Cierra las cards "Funciones completas para admin" y "Restringir acciones de ticket por usuario".
 
 ---

@@ -2,6 +2,7 @@ from database import get_connection
 from repositories.ticket_feed import agregar_comentario
 from typing import Optional
 from repositories import notificaciones as notif_repo
+from repositories import eventos
 from services.email import enviar_email_multiples
 from services.email import enviar_email, enviar_email_multiples
 from templates.email_templates import (
@@ -83,6 +84,7 @@ def crear_ticket(
         sql_feed, (id_ticket, id_usuario, "creacion_ticket", "Ticket creado")
     )
     conn.commit()
+    eventos.registrar_evento(id_usuario, "ticket_creado", id_ticket, f"Ticket creado: {titulo}")
 
     # Obtener nombre del creador
     cursor.execute(
@@ -339,6 +341,7 @@ def actualizar_estado_ticket(id_ticket, nuevo_estado, id_usuario, comentario=Non
         )
 
     conn.commit()
+    eventos.registrar_evento(id_usuario, "ticket_cambio_estado", id_ticket, detalle_feed)
 
     destinatarios = list(
         {ticket["id_usuario"], ticket.get("id_asignado")} - {None, id_usuario}
@@ -432,6 +435,7 @@ def actualizar_tipo_problema_ticket(id_ticket, nuevo_tipo_problema, id_usuario, 
     )
 
     conn.commit()
+    eventos.registrar_evento(id_usuario, "ticket_cambio_categoria", id_ticket, detalle_feed)
     cursor.close()
     conn.close()
     return True
@@ -524,6 +528,8 @@ def editar_ticket(id_ticket: int, campos: dict, id_usuario: int, rol: str):
         )
 
     conn.commit()
+    if cambios:
+        eventos.registrar_evento(id_usuario, "ticket_editado", id_ticket, detalle)
 
     destinatarios = list(
         {ticket_actual["id_usuario"], ticket_actual.get("id_asignado")}
@@ -599,6 +605,7 @@ def asignar_ticket(
     )
 
     conn.commit()
+    eventos.registrar_evento(id_usuario, "ticket_asignado", id_ticket, detalle)
 
     if id_asignado and id_asignado != id_usuario:
         notif_repo.crear_notificacion(
