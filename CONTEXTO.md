@@ -64,6 +64,7 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 | `tipos_dispositivo` | Catálogo de tipos válidos de equipo (`nombre` único, `activo`). `dispositivos.tipo_equipo` sigue siendo VARCHAR y se valida contra este catálogo |
 | `auditoria_admin` | Acciones administrativas: quién, qué acción, sobre qué entidad, detalle, cuándo |
 | `auditoria_eventos` | Historial de acciones de cada usuario sobre tickets, dispositivos y mantenciones: `id_usuario`, `accion`, `entidad_tipo`, `entidad_id`, `detalle` (máx. 500 caracteres), `fecha`. Índices por (usuario, fecha) y (entidad) |
+| `horarios_disponibilidad` | Horario de disponibilidad semanal de cada usuario de soporte o admin: PK (`id_usuario`, `dia_semana` 0=lunes…6=domingo), `atiende`, `inicio_1`/`fin_1`, `inicio_2`/`fin_2` (dos franjas por día). Un usuario sin filas se considera siempre disponible |
 | `notificaciones` | Notificaciones in-app por usuario |
 | `menciones` | Usuarios mencionados con @ en comentarios |
 
@@ -176,6 +177,10 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 | GET | `/auditoria` | ✅ admin | Lista cronológica de acciones administrativas (`limit`, `offset`) |
 | GET | `/usuarios/{id}/historial` | ✅ el propio usuario o admin | Historial de acciones del usuario, del más reciente al más antiguo. Filtros `accion`, `entidad_tipo`, `desde`, `hasta` (AAAA-MM-DD, ambas incluidas), `limit` (1–100, def. 20), `offset`. Otro usuario → 403 |
 | GET | `/historial/acciones` | ✅ cualquier rol | Catálogo de acciones con su etiqueta legible, para filtros y textos |
+| GET | `/horario` | ✅ soporte o admin | Horario de disponibilidad propio (`null` si no lo configuró). Otros roles → 403 |
+| PUT | `/horario` | ✅ soporte o admin | Guarda el horario propio: `dias` con los 7 días (`dia_semana`, `atiende`, `inicio_1`, `fin_1`, `inicio_2`, `fin_2` en `HH:MM`). Valida franjas; error → 400 |
+| DELETE | `/horario` | ✅ soporte o admin | Quita el horario propio (vuelve a considerarse siempre disponible) |
+| GET | `/usuarios/{id}/disponibilidad` | ✅ cualquier rol | `{configurado, disponible, vuelve}` del usuario en este momento. `vuelve` = próxima franja (`AAAA-MM-DD HH:MM`) o `null` |
 | GET | `/sla-tipos-problema` | ✅ admin/soporte | Listar tipos de SLA (`solo_activos`) |
 | POST | `/sla-tipos-problema` | ✅ admin | Crear tipo (tiempos enteros > 0, mínimo ≤ máximo) |
 | PATCH | `/sla-tipos-problema/{id}` | ✅ admin | Editar / activar / desactivar |
@@ -248,6 +253,8 @@ Excepciones conocidas (deuda, ver pendientes): `GET /tickets/{id}`, el feed y `c
 ## Auditoría automática
 
 **Administrativa (`auditoria_admin`):** crear, editar, inhabilitar y reactivar usuarios, cambio de rol, reset de contraseña, y alta/edición de tipos de SLA y de dispositivo. Solo lectura vía `GET /auditoria`.
+
+**Horario de disponibilidad (`horarios_disponibilidad`):** cada soporte o admin define su horario semanal (hasta dos franjas por día) y solo puede modificar el suyo. `repositories/horarios.py` calcula la disponibilidad al consultar con la hora del servidor; `GET /tickets/{id}` y `PATCH /tickets/{id}/asignar` devuelven `disponibilidad_asignado` (`null` si no hay técnico asignado). No se guarda nada en el ticket: si el técnico cambia su horario, la advertencia cambia sin tocarlo. Sin horario configurado no hay advertencia. No contempla feriados ni ausencias.
 
 **Historial por usuario (`auditoria_eventos`):** registra quién hizo qué sobre tickets (crear, comentar, cambiar estado, editar, cambiar tipo de problema, asignar), dispositivos (crear, editar) y mantenciones (crear, comentar, cambiar estado, reprogramar). El catálogo de acciones vive en `repositories/eventos.py` (`ACCIONES`); una acción fuera del catálogo no se registra (los inicios de sesión no entran). `registrar_evento()` es de mejor esfuerzo: si falla, queda en el log y la acción del usuario no se ve afectada. Se consulta con `GET /usuarios/{id}/historial`.
 
@@ -392,6 +399,7 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 | Catálogo de tipos de dispositivo sin FK | `dispositivos.tipo_equipo` sigue siendo VARCHAR (sin migración riesgosa de datos); se valida contra el catálogo al crear/editar y el renombre propaga el cambio |
 | Soft delete de usuarios (`activo`) | Preserva el historial de tickets, feed y auditoría |
 | `auditoria_eventos` como registro único, además de los feeds | Un solo lugar para consultar el historial de un usuario con filtros. Los feeds de ticket y mantención siguen siendo la línea de tiempo visible en cada detalle; el registro nuevo se escribe junto a ellos. `auditoria_admin` se mantiene aparte |
+| Disponibilidad calculada al consultar, no guardada en el ticket | El horario cambia y una marca guardada quedaría desactualizada; la card «Horarios laborales» decidirá si hace falta una marca histórica |
 
 ---
 

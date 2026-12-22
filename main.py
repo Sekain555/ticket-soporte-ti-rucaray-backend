@@ -14,6 +14,7 @@ from repositories import (
     sla,
     tipos_dispositivo,
     eventos,
+    horarios,
 )
 from services import auth
 from version import __version__
@@ -278,6 +279,54 @@ def historial_usuario_endpoint(
     )
 
 
+# Horario de disponibilidad: cada persona de soporte o admin gestiona el suyo
+def _usuario_con_horario(request: Request):
+    current_user = auth.obtener_usuario_desde_request(request)
+    if current_user["rol"] not in horarios.ROLES_CON_HORARIO:
+        raise HTTPException(status_code=403, detail="No autorizado")
+    return current_user
+
+
+@app.get("/horario")
+def obtener_mi_horario_endpoint(request: Request):
+    current_user = _usuario_con_horario(request)
+    return {"horario": horarios.obtener_horario(current_user["id_usuario"])}
+
+
+@app.put("/horario")
+def guardar_mi_horario_endpoint(data: dict, request: Request):
+    current_user = _usuario_con_horario(request)
+    try:
+        horarios.guardar_horario(current_user["id_usuario"], data.get("dias"))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"horario": horarios.obtener_horario(current_user["id_usuario"])}
+
+
+@app.delete("/horario")
+def eliminar_mi_horario_endpoint(request: Request):
+    current_user = _usuario_con_horario(request)
+    horarios.eliminar_horario(current_user["id_usuario"])
+    return {"horario": None}
+
+
+# Disponibilidad actual de un usuario (para advertir al asignar o ver un ticket)
+@app.get("/usuarios/{id_usuario}/disponibilidad")
+def disponibilidad_usuario_endpoint(id_usuario: int, request: Request):
+    auth.obtener_payload(request)
+    return horarios.calcular_disponibilidad(id_usuario)
+
+
+def _ticket_con_disponibilidad(ticket):
+    """Agrega la disponibilidad del técnico asignado (se calcula, no se guarda)."""
+    if ticket:
+        id_asignado = ticket.get("id_asignado")
+        ticket["disponibilidad_asignado"] = (
+            horarios.calcular_disponibilidad(id_asignado) if id_asignado else None
+        )
+    return ticket
+
+
 # Listar usuarios
 @app.get("/usuarios")
 def listar_usuarios_endpoint(
@@ -359,7 +408,7 @@ def obtener_ticket_endpoint(id_ticket: int):
     ticket = tickets.obtener_ticket(id_ticket)
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket no encontrado")
-    return ticket
+    return _ticket_con_disponibilidad(ticket)
 
 
 # Actualizar estado del ticket
@@ -484,7 +533,7 @@ def editar_ticket_endpoint(id_ticket: int, data: dict, request: Request):
             rol=current_user["rol"],
         )
         ticket = tickets.obtener_ticket(id_ticket)
-        return ticket
+        return _ticket_con_disponibilidad(ticket)
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
@@ -508,7 +557,7 @@ def asignar_ticket_endpoint(id_ticket: int, data: dict, request: Request):
             comentario=data.get("comentario"),
         )
         ticket = tickets.obtener_ticket(id_ticket)
-        return ticket
+        return _ticket_con_disponibilidad(ticket)
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:

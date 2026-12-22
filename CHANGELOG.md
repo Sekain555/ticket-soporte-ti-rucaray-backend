@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- Horario de disponibilidad para soporte y admin: cada persona define el suyo (hasta dos franjas por día) y el detalle del ticket y la asignación informan si el técnico asignado está fuera de su horario y cuándo vuelve (`GET/PUT/DELETE /horario`, `GET /usuarios/{id}/disponibilidad`).
 - Historial de acciones por usuario: cada usuario puede consultar el suyo y el admin el de cualquiera, con paginación y filtros por acción, tipo de entidad y fechas (`GET /usuarios/{id}/historial`, `GET /historial/acciones`).
 - Registro de acciones sobre tickets (crear, comentar, cambiar estado, editar, cambiar tipo de problema, asignar), dispositivos (crear, editar) y mantenciones (crear, comentar, cambiar estado, reprogramar).
 - Gestión de usuarios para administradores: editar datos y rol, inhabilitar/reactivar y resetear contraseña (`PATCH /usuarios/{id}`, `/estado`, `/password`).
@@ -22,7 +23,7 @@
 - Un usuario ya no puede editar tickets de otros usuarios.
 
 ### Notes
-- Requiere script SQL previo al despliegue: columna `usuarios.activo`, tabla `auditoria_admin` (si aún no existen) y tabla `tipos_dispositivo` con los tipos actuales del inventario. Se entrega con el cierre de la card.
+- Requiere script SQL previo al despliegue: columna `usuarios.activo`, tabla `auditoria_admin` (si aún no existen) y tabla `tipos_dispositivo` con los tipos actuales del inventario. Se entrega con el cierre de la card. Además, tabla `horarios_disponibilidad` (horario de disponibilidad).
 - Requiere además la tabla `auditoria_eventos` y el traslado del historial existente de tickets y mantenciones (script SQL entregado con la card del historial).
 - Cierra las cards "Funciones completas para admin" y "Restringir acciones de ticket por usuario".
 
