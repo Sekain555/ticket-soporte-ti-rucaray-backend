@@ -2,7 +2,10 @@ from database import get_connection
 import bcrypt
 
 # Debe coincidir con el ENUM de usuarios.rol en la BD
-ROLES_VALIDOS = {"admin", "soporte", "usuario_rucaray"}
+ROLES_VALIDOS = {"admin", "soporte", "usuario_rucaray", "directivo"}
+
+# Roles que ven todos los tickets y mantenciones (no implica poder gestionarlos)
+ROLES_VEN_TODO = {"admin", "soporte", "directivo"}
 
 # Crear usuario
 def crear_usuario(nombre, apellido, correo, usuario, contraseña, rol, departamento, puesto):
