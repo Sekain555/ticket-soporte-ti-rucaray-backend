@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+---
+
+## [1.6.0] — 2026-12-23
+
 ### Added
 - Jornada laboral única, configurable por admin y directivo: turno de día, turno de noche con interruptor y feriados de Chile con ajustes manuales (`GET/PUT /jornada`, `PUT /jornada/turno-noche`, `GET/POST/DELETE /jornada/feriados`).
 - Aviso de mantención fuera de jornada (`GET /jornada/verificar`).
@@ -28,10 +32,12 @@
 - Un usuario sin permiso ya no puede cambiar el estado (cerrar/reabrir) de un ticket: la API responde 403.
 - Un usuario ya no puede editar tickets de otros usuarios.
 
+### Compatibility
+- Probado con Frontend `1.7.0`.
+
 ### Notes
-- Requiere script SQL previo al despliegue: columna `usuarios.activo`, tabla `auditoria_admin` (si aún no existen) y tabla `tipos_dispositivo` con los tipos actuales del inventario. Se entrega con el cierre de la card. Además, tabla `horarios_disponibilidad` (horario de disponibilidad). Y ampliar el ENUM `usuarios.rol` con `directivo`.
-- Requiere además la tabla `auditoria_eventos` y el traslado del historial existente de tickets y mantenciones (script SQL entregado con la card del historial).
-- La jornada laboral requiere las tablas `jornada_turnos`, `jornada_turno_noche` y `jornada_feriados`, la columna `tickets.plazo_en_jornada` e instalar `requirements.txt` (librería `holidays`).
+- Release **Administración**.
+- Requiere script SQL previo al despliegue (usuarios, auditoría, tipos de dispositivo, historial de acciones, horario de disponibilidad, rol directivo y jornada laboral) y `pip install -r requirements.txt`.
 - Cierra las cards "Funciones completas para admin" y "Restringir acciones de ticket por usuario".
 
 ---
@@ -226,6 +232,7 @@
 
 | Frontend | Backend | Estado | Fecha | Notas |
 |---|---|---|---|---|
+| 1.7.0 | 1.6.0 | ✅ Compatible | 2026-12-23 | Release Administración |
 | 1.6.0 | 1.5.0 | ✅ Compatible | 2026-07-08 | Release Asignación y Colaboración |
 | 1.5.0 | 1.4.0 | ✅ Compatible | 2026-06-18 | Release Gestión y Búsqueda |
 | 1.4.0 | 1.3.0 | ✅ Compatible | 2026-05-10 | Release Mejoras UX y Flujo |
