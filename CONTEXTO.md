@@ -13,7 +13,7 @@
 | bcrypt | Latest | Hash de contraseñas |
 | python-dotenv | Latest | Variables de entorno desde `.env` |
 
-**Versión actual:** `1.5.0` (el trabajo del panel admin queda en `[Unreleased]` del CHANGELOG)
+**Versión actual:** `1.6.0`
 **Compatibilidad frontend:** `1.6.0`
 
 ---
