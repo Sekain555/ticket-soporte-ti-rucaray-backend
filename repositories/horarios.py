@@ -28,14 +28,25 @@ def _a_texto(minutos):
     return f"{minutos // 60:02d}:{minutos % 60:02d}"
 
 
+def _tramo(ini, fin):
+    """Franja en minutos desde el inicio del día; si cruza la medianoche, fin > 1440."""
+    return ini, fin if fin > ini else fin + 1440
+
+
 def _franjas_del_dia(fila):
-    """Franjas (inicio, fin) en minutos de un día configurado."""
+    """Franjas (inicio, fin) en minutos de un día configurado.
+
+    Los valores sobre 1440 corresponden a la madrugada del día siguiente.
+    """
     if not fila["atiende"]:
         return []
     franjas = []
     for i in (1, 2):
         ini, fin = _a_minutos(fila[f"inicio_{i}"]), _a_minutos(fila[f"fin_{i}"])
         if ini is not None and fin is not None:
+            ini, fin = _tramo(ini, fin)
+            if franjas and ini < franjas[0][0]:
+                ini, fin = ini + 1440, fin + 1440
             franjas.append((ini, fin))
     return franjas
 
@@ -93,16 +104,21 @@ def _validar_dias(dias):
         ini1, fin1 = _a_minutos(d.get("inicio_1")), _a_minutos(d.get("fin_1"))
         if ini1 is None or fin1 is None:
             raise ValueError(f"{nombre.capitalize()}: falta la primera franja")
-        if ini1 >= fin1:
-            raise ValueError(f"{nombre.capitalize()}: la primera franja debe terminar después de empezar")
+        if ini1 == fin1:
+            raise ValueError(f"{nombre.capitalize()}: la primera franja no puede empezar y terminar a la misma hora")
         ini2, fin2 = _a_minutos(d.get("inicio_2")), _a_minutos(d.get("fin_2"))
         if (ini2 is None) != (fin2 is None):
             raise ValueError(f"{nombre.capitalize()}: la segunda franja está incompleta")
         if ini2 is not None:
-            if ini2 >= fin2:
-                raise ValueError(f"{nombre.capitalize()}: la segunda franja debe terminar después de empezar")
-            if ini2 < fin1:
-                raise ValueError(f"{nombre.capitalize()}: la segunda franja debe empezar después de terminar la primera")
+            if ini2 == fin2:
+                raise ValueError(f"{nombre.capitalize()}: la segunda franja no puede empezar y terminar a la misma hora")
+            # Una hora menor que el inicio de la jornada corresponde a la madrugada siguiente
+            _, termino1 = _tramo(ini1, fin1)
+            comienzo2, termino2 = _tramo(ini2, fin2)
+            if comienzo2 < ini1:
+                comienzo2, termino2 = comienzo2 + 1440, termino2 + 1440
+            if comienzo2 < termino1 or termino2 > ini1 + 1440:
+                raise ValueError(f"{nombre.capitalize()}: las dos franjas se superponen")
         normalizados[dia] = (1, ini1, fin1, ini2, fin2)
     return normalizados
 
@@ -172,28 +188,22 @@ def calcular_disponibilidad(id_usuario, ahora=None):
     if not filas:
         return {"configurado": False, "disponible": True, "vuelve": None}
 
-    minuto_actual = ahora.hour * 60 + ahora.minute
-    hoy = filas.get(ahora.weekday())
-    franjas_hoy = _franjas_del_dia(hoy) if hoy else []
-    if any(ini <= minuto_actual < fin for ini, fin in franjas_hoy):
+    # Franjas como fechas reales, desde ayer (pueden cruzar la medianoche) hasta 7 días
+    hoy = datetime.combine(ahora.date(), dtime.min)
+    franjas = []
+    for offset in range(-1, 8):
+        base = hoy + timedelta(days=offset)
+        fila = filas.get(base.weekday())
+        for ini, fin in _franjas_del_dia(fila) if fila else []:
+            franjas.append((base + timedelta(minutes=ini), base + timedelta(minutes=fin)))
+
+    momento = ahora.replace(second=0, microsecond=0)
+    if any(ini <= momento < fin for ini, fin in franjas):
         return {"configurado": True, "disponible": True, "vuelve": None}
 
-    # Próxima franja: lo que queda de hoy y luego los 7 días siguientes
-    for ini, _fin in sorted(franjas_hoy):
-        if ini > minuto_actual:
-            return {
-                "configurado": True,
-                "disponible": False,
-                "vuelve": ahora.strftime("%Y-%m-%d") + " " + _a_texto(ini),
-            }
-    for offset in range(1, 8):
-        fecha = ahora + timedelta(days=offset)
-        fila = filas.get(fecha.weekday())
-        franjas = sorted(_franjas_del_dia(fila)) if fila else []
-        if franjas:
-            return {
-                "configurado": True,
-                "disponible": False,
-                "vuelve": fecha.strftime("%Y-%m-%d") + " " + _a_texto(franjas[0][0]),
-            }
-    return {"configurado": True, "disponible": False, "vuelve": None}
+    proximas = sorted(ini for ini, _fin in franjas if ini > momento)
+    return {
+        "configurado": True,
+        "disponible": False,
+        "vuelve": proximas[0].strftime("%Y-%m-%d %H:%M") if proximas else None,
+    }

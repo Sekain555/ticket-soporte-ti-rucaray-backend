@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Added
+- Jornada laboral única, configurable por admin y directivo: turno de día, turno de noche con interruptor y feriados de Chile con ajustes manuales (`GET/PUT /jornada`, `PUT /jornada/turno-noche`, `GET/POST/DELETE /jornada/feriados`).
+- Aviso de mantención fuera de jornada (`GET /jornada/verificar`).
+- El horario personal de disponibilidad admite franjas que terminan pasada la medianoche.
 - Rol `directivo`: ve todos los tickets, mantenciones y dispositivos, crea tickets y mantenciones propios y comenta en cualquier ticket, sin poder gestionar ni administrar.
 - Horario de disponibilidad para soporte y admin: cada persona define el suyo (hasta dos franjas por día) y el detalle del ticket y la asignación informan si el técnico asignado está fuera de su horario y cuándo vuelve (`GET/PUT/DELETE /horario`, `GET /usuarios/{id}/disponibilidad`).
 - Historial de acciones por usuario: cada usuario puede consultar el suyo y el admin el de cualquiera, con paginación y filtros por acción, tipo de entidad y fechas (`GET /usuarios/{id}/historial`, `GET /historial/acciones`).
@@ -15,6 +18,8 @@
 - Matriz de permisos por rol documentada en `CONTEXTO.md`.
 
 ### Changed
+- Con la jornada configurada, el plazo, el tiempo real y el cumplimiento del SLA de los tickets nuevos cuentan solo horas laborables. Los anteriores conservan su plazo.
+- Editar un ticket sin cambiar su tipo de problema ya no recalcula el plazo.
 - `POST /usuarios` ahora exige sesión de administrador (antes estaba abierto) y valida rol, contraseña y duplicados.
 - Un usuario inhabilitado no puede iniciar sesión y pierde el acceso de inmediato aunque su sesión siga vigente; los cambios de rol también aplican al instante.
 - El listado de usuarios por defecto solo incluye usuarios activos, por lo que los inhabilitados dejan de aparecer como técnicos asignables.
@@ -26,6 +31,7 @@
 ### Notes
 - Requiere script SQL previo al despliegue: columna `usuarios.activo`, tabla `auditoria_admin` (si aún no existen) y tabla `tipos_dispositivo` con los tipos actuales del inventario. Se entrega con el cierre de la card. Además, tabla `horarios_disponibilidad` (horario de disponibilidad). Y ampliar el ENUM `usuarios.rol` con `directivo`.
 - Requiere además la tabla `auditoria_eventos` y el traslado del historial existente de tickets y mantenciones (script SQL entregado con la card del historial).
+- La jornada laboral requiere las tablas `jornada_turnos`, `jornada_turno_noche` y `jornada_feriados`, la columna `tickets.plazo_en_jornada` e instalar `requirements.txt` (librería `holidays`).
 - Cierra las cards "Funciones completas para admin" y "Restringir acciones de ticket por usuario".
 
 ---
