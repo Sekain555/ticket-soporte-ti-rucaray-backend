@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from fastapi import FastAPI, HTTPException, Request, Query
 from fastapi.middleware.cors import CORSMiddleware
 from mysql.connector import errors as mysql_errors
@@ -15,6 +15,7 @@ from repositories import (
     tipos_dispositivo,
     eventos,
     horarios,
+    jornada,
 )
 from services import auth
 from version import __version__
@@ -315,6 +316,109 @@ def eliminar_mi_horario_endpoint(request: Request):
 def disponibilidad_usuario_endpoint(id_usuario: int, request: Request):
     auth.obtener_payload(request)
     return horarios.calcular_disponibilidad(id_usuario)
+
+
+# Jornada laboral: la configuran admin y directivo
+def _usuario_que_configura_jornada(request: Request):
+    current_user = auth.obtener_usuario_desde_request(request)
+    if current_user["rol"] not in jornada.ROLES_CONFIGURAN_JORNADA:
+        raise HTTPException(status_code=403, detail="No autorizado")
+    return current_user
+
+
+def _auditar_jornada(current_user, accion, detalle):
+    auditoria.registrar_accion(
+        id_usuario_admin=current_user["id_usuario"],
+        accion=accion,
+        entidad_tipo="jornada",
+        detalle=detalle,
+    )
+
+
+def _fecha_iso(valor):
+    try:
+        fecha = date.fromisoformat(str(valor))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Fecha inválida (usa AAAA-MM-DD)")
+    if not 2000 <= fecha.year <= 2100:
+        raise HTTPException(status_code=400, detail="Año fuera de rango")
+    return fecha
+
+
+@app.get("/jornada")
+def obtener_jornada_endpoint(request: Request):
+    _usuario_que_configura_jornada(request)
+    return jornada.configuracion()
+
+
+@app.put("/jornada")
+def guardar_jornada_endpoint(data: dict, request: Request):
+    current_user = _usuario_que_configura_jornada(request)
+    try:
+        jornada.guardar_turnos(data.get("dia"), data.get("noche"))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    _auditar_jornada(current_user, "editar_jornada", "Turnos de la jornada actualizados")
+    return jornada.configuracion()
+
+
+@app.put("/jornada/turno-noche")
+def cambiar_turno_noche_endpoint(data: dict, request: Request):
+    current_user = _usuario_que_configura_jornada(request)
+    activo = data.get("activo")
+    if not isinstance(activo, bool):
+        raise HTTPException(status_code=400, detail="Se requiere 'activo' (true o false)")
+    if jornada.cambiar_turno_noche(activo, current_user["id_usuario"]):
+        _auditar_jornada(
+            current_user,
+            "cambiar_turno_noche",
+            "Turno de noche activado" if activo else "Turno de noche desactivado",
+        )
+    return jornada.configuracion()
+
+
+@app.get("/jornada/feriados")
+def listar_feriados_endpoint(request: Request, anio: int = Query(..., ge=2000, le=2100)):
+    _usuario_que_configura_jornada(request)
+    return jornada.listar_feriados(anio)
+
+
+@app.post("/jornada/feriados")
+def agregar_feriado_endpoint(data: dict, request: Request):
+    current_user = _usuario_que_configura_jornada(request)
+    fecha = _fecha_iso(data.get("fecha"))
+    jornada.agregar_feriado(fecha, data.get("descripcion"), current_user["id_usuario"])
+    _auditar_jornada(current_user, "agregar_feriado", f"Feriado agregado: {fecha}")
+    return jornada.listar_feriados(fecha.year)
+
+
+@app.delete("/jornada/feriados/{fecha}")
+def quitar_feriado_endpoint(fecha: str, request: Request):
+    current_user = _usuario_que_configura_jornada(request)
+    dia = _fecha_iso(fecha)
+    jornada.quitar_feriado(dia, current_user["id_usuario"])
+    _auditar_jornada(current_user, "quitar_feriado", f"Feriado quitado: {dia}")
+    return jornada.listar_feriados(dia.year)
+
+
+# Aviso al agendar: ¿el rango queda fuera de la jornada?
+@app.get("/jornada/verificar")
+def verificar_jornada_endpoint(
+    request: Request,
+    fecha: str = Query(...),
+    hora_inicio: str = Query(...),
+    hora_fin: str = Query(...),
+):
+    auth.obtener_payload(request)
+    dia = _fecha_iso(fecha)
+    try:
+        ini, fin = horarios._a_minutos(hora_inicio), horarios._a_minutos(hora_fin)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if ini is None or fin is None:
+        raise HTTPException(status_code=400, detail="Se requieren hora_inicio y hora_fin")
+    motivo = jornada.cargar().motivo_fuera_de_jornada(dia, ini, fin)
+    return {"fuera_jornada": motivo is not None, "motivo": motivo}
 
 
 def _ticket_con_disponibilidad(ticket):
