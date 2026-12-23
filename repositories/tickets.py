@@ -2,6 +2,9 @@ from database import get_connection
 from repositories.ticket_feed import agregar_comentario
 from typing import Optional
 from repositories import notificaciones as notif_repo
+from repositories import eventos
+from repositories import jornada
+from repositories.usuarios import ROLES_VEN_TODO
 from services.email import enviar_email_multiples
 from services.email import enviar_email, enviar_email_multiples
 from templates.email_templates import (
@@ -43,18 +46,22 @@ def crear_ticket(
         if sla:
             tiempo_objetivo_horas = sla["tiempo_maximo_horas"]
 
+    # Plazo del SLA, contado en horas de jornada si está configurada
+    cursor.execute("SELECT NOW() AS ahora")
+    ahora = cursor.fetchone()["ahora"]
+    fecha_limite, plazo_en_jornada = jornada.calcular_limite(ahora, tiempo_objetivo_horas)
+
     # Insertar ticket
     sql = """
         INSERT INTO tickets (
             id_usuario, titulo, descripcion, tipo_problema, prioridad, dispositivo,
             estado, fecha_creacion, fecha_actualizacion,
-            tiempo_objetivo_horas, fecha_limite_resolucion
+            tiempo_objetivo_horas, fecha_limite_resolucion, plazo_en_jornada
         )
         VALUES (
             %s, %s, %s, %s, %s, %s,
-            'abierto', NOW(), NOW(),
-            %s,
-            CASE WHEN %s IS NOT NULL THEN DATE_ADD(NOW(), INTERVAL %s HOUR) ELSE NULL END
+            'abierto', %s, %s,
+            %s, %s, %s
         )
     """
     cursor.execute(
@@ -66,9 +73,11 @@ def crear_ticket(
             tipo_problema,
             prioridad,
             dispositivo,
+            ahora,
+            ahora,
             tiempo_objetivo_horas,
-            tiempo_objetivo_horas,
-            tiempo_objetivo_horas,
+            fecha_limite,
+            plazo_en_jornada,
         ),
     )
     conn.commit()
@@ -83,6 +92,7 @@ def crear_ticket(
         sql_feed, (id_ticket, id_usuario, "creacion_ticket", "Ticket creado")
     )
     conn.commit()
+    eventos.registrar_evento(id_usuario, "ticket_creado", id_ticket, f"Ticket creado: {titulo}")
 
     # Obtener nombre del creador
     cursor.execute(
@@ -168,7 +178,7 @@ def listar_tickets(
         where_clauses = []
         params = []
 
-        if rol not in ("admin", "soporte"):
+        if rol not in ROLES_VEN_TODO:
             where_clauses.append("t.id_usuario = %s")
             params.append(id_usuario)
 
@@ -210,6 +220,9 @@ def listar_tickets(
         cursor.execute(sql, tuple(params_items))
         tickets = cursor.fetchall()
 
+        cursor.execute("SELECT NOW() AS ahora")
+        jornada.agregar_avance_sla(tickets, cursor.fetchone()["ahora"])
+
     except Exception as e:
         print("❌ Error listando tickets:", e)
         tickets = []
@@ -245,6 +258,8 @@ def obtener_ticket(id_ticket):
     """
     cursor.execute(sql, (id_ticket,))
     ticket = cursor.fetchone()
+    cursor.execute("SELECT NOW() AS ahora")
+    jornada.agregar_avance_sla([ticket], cursor.fetchone()["ahora"])
     cursor.close()
     conn.close()
     return ticket
@@ -258,7 +273,7 @@ def actualizar_estado_ticket(id_ticket, nuevo_estado, id_usuario, comentario=Non
     # Obtener datos actuales del ticket
     cursor.execute(
         """
-        SELECT t.estado, t.fecha_creacion, t.fecha_limite_resolucion, 
+        SELECT t.estado, t.fecha_creacion, t.fecha_limite_resolucion, t.plazo_en_jornada,
                t.id_usuario, t.id_asignado, t.titulo,
                u.correo AS correo_creador
         FROM tickets t
@@ -321,11 +336,16 @@ def actualizar_estado_ticket(id_ticket, nuevo_estado, id_usuario, comentario=Non
             resultado_sla = "sin_sla"
             tiempo_real_horas = None
         else:
-            cursor.execute(
-                "SELECT TIMESTAMPDIFF(SECOND, %s, %s) / 3600.0 AS horas",
-                (fecha_creacion, fecha_cierre),
-            )
-            tiempo_real_horas = cursor.fetchone()["horas"]
+            if ticket["plazo_en_jornada"]:
+                tiempo_real_horas = round(
+                    jornada.cargar().horas_entre(fecha_creacion, fecha_cierre), 4
+                )
+            else:
+                cursor.execute(
+                    "SELECT TIMESTAMPDIFF(SECOND, %s, %s) / 3600.0 AS horas",
+                    (fecha_creacion, fecha_cierre),
+                )
+                tiempo_real_horas = cursor.fetchone()["horas"]
             resultado_sla = (
                 "dentro_plazo" if fecha_cierre <= fecha_limite else "fuera_plazo"
             )
@@ -339,6 +359,7 @@ def actualizar_estado_ticket(id_ticket, nuevo_estado, id_usuario, comentario=Non
         )
 
     conn.commit()
+    eventos.registrar_evento(id_usuario, "ticket_cambio_estado", id_ticket, detalle_feed)
 
     destinatarios = list(
         {ticket["id_usuario"], ticket.get("id_asignado")} - {None, id_usuario}
@@ -398,24 +419,24 @@ def actualizar_tipo_problema_ticket(id_ticket, nuevo_tipo_problema, id_usuario, 
     tiempo_objetivo_horas = sla["tiempo_maximo_horas"] if sla else None
 
     # Actualizar tipo_problema + recalcular SLA
+    fecha_limite, plazo_en_jornada = jornada.calcular_limite(
+        fecha_creacion, tiempo_objetivo_horas
+    )
     cursor.execute(
         """
         UPDATE tickets
         SET tipo_problema = %s,
             tiempo_objetivo_horas = %s,
-            fecha_limite_resolucion = CASE
-                WHEN %s IS NOT NULL THEN DATE_ADD(%s, INTERVAL %s HOUR)
-                ELSE NULL
-            END,
+            fecha_limite_resolucion = %s,
+            plazo_en_jornada = %s,
             fecha_actualizacion = NOW()
         WHERE id_ticket = %s
         """,
         (
             nuevo_tipo_problema,
             tiempo_objetivo_horas,
-            tiempo_objetivo_horas,
-            fecha_creacion,
-            tiempo_objetivo_horas,
+            fecha_limite,
+            plazo_en_jornada,
             id_ticket,
         ),
     )
@@ -432,6 +453,7 @@ def actualizar_tipo_problema_ticket(id_ticket, nuevo_tipo_problema, id_usuario, 
     )
 
     conn.commit()
+    eventos.registrar_evento(id_usuario, "ticket_cambio_categoria", id_ticket, detalle_feed)
     cursor.close()
     conn.close()
     return True
@@ -471,9 +493,17 @@ def editar_ticket(id_ticket: int, campos: dict, id_usuario: int, rol: str):
         conn.close()
         raise ValueError(f"Ticket {id_ticket} no encontrado")
 
-    # Usuarios solo pueden editar tickets abiertos
-    if rol not in ("admin", "soporte") and ticket_actual["estado"] != "abierto":
-        raise PermissionError("Solo puedes editar tickets abiertos")
+    # Usuarios solo pueden editar sus propios tickets, y solo mientras estén abiertos
+    if rol not in ("admin", "soporte"):
+        error = None
+        if ticket_actual["id_usuario"] != id_usuario:
+            error = "Solo puedes editar tus propios tickets"
+        elif ticket_actual["estado"] != "abierto":
+            error = "Solo puedes editar tickets abiertos"
+        if error:
+            cursor.close()
+            conn.close()
+            raise PermissionError(error)
 
     set_sql = ", ".join([f"{k} = %s" for k in campos_validos.keys()])
     valores = list(campos_validos.values()) + [id_ticket]
@@ -507,15 +537,24 @@ def editar_ticket(id_ticket: int, campos: dict, id_usuario: int, rol: str):
         sla = cursor.fetchone()
         tiempo_objetivo = sla["tiempo_maximo_horas"] if sla else None
 
-        cursor.execute(
-            """UPDATE tickets SET tipo_problema = %s, tiempo_objetivo_horas = %s,
-               fecha_limite_resolucion = CASE WHEN %s IS NOT NULL
-               THEN DATE_ADD(fecha_creacion, INTERVAL %s HOUR) ELSE NULL END
-               WHERE id_ticket = %s""",
-            (nuevo_tipo, tiempo_objetivo, tiempo_objetivo, tiempo_objetivo, id_ticket),
-        )
+        # Solo se recalcula el plazo si el tipo realmente cambió
+        if nuevo_tipo != ticket_actual.get("tipo_problema"):
+            cursor.execute(
+                "SELECT fecha_creacion FROM tickets WHERE id_ticket = %s", (id_ticket,)
+            )
+            fecha_limite, plazo_en_jornada = jornada.calcular_limite(
+                cursor.fetchone()["fecha_creacion"], tiempo_objetivo
+            )
+            cursor.execute(
+                """UPDATE tickets SET tiempo_objetivo_horas = %s,
+                   fecha_limite_resolucion = %s, plazo_en_jornada = %s
+                   WHERE id_ticket = %s""",
+                (tiempo_objetivo, fecha_limite, plazo_en_jornada, id_ticket),
+            )
 
     conn.commit()
+    if cambios:
+        eventos.registrar_evento(id_usuario, "ticket_editado", id_ticket, detalle)
 
     destinatarios = list(
         {ticket_actual["id_usuario"], ticket_actual.get("id_asignado")}
@@ -591,6 +630,7 @@ def asignar_ticket(
     )
 
     conn.commit()
+    eventos.registrar_evento(id_usuario, "ticket_asignado", id_ticket, detalle)
 
     if id_asignado and id_asignado != id_usuario:
         notif_repo.crear_notificacion(

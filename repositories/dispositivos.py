@@ -2,6 +2,15 @@ from database import get_connection
 from typing import Optional
 
 
+# Campos que se pueden crear o editar en un dispositivo
+CAMPOS_EDITABLES = (
+    'nombre_asignado', 'area', 'tipo_equipo', 'marca', 'procesador',
+    'ram', 'disco_duro', 'monitor', 'antivirus', 'rj45', 'tipo_lan',
+    'direccion_ip', 'mac_wifi', 'version_windows', 'tipo_office',
+    'nombre_equipo', 'dominio', 'observaciones',
+)
+
+
 def serializar_dispositivo(d: dict) -> dict:
     """Convierte campos no serializables a string."""
     if not d:

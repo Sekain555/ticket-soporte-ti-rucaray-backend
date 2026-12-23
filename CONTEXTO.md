@@ -13,8 +13,8 @@
 | bcrypt | Latest | Hash de contraseñas |
 | python-dotenv | Latest | Variables de entorno desde `.env` |
 
-**Versión actual:** `1.3.0`
-**Compatibilidad frontend:** `1.4.0`
+**Versión actual:** `1.5.0` (el trabajo del panel admin queda en `[Unreleased]` del CHANGELOG)
+**Compatibilidad frontend:** `1.6.0`
 
 ---
 
@@ -33,7 +33,13 @@ main.py (API Gateway)
     ├── cambios_estado.py     → Historial de cambios de estado de tickets
     ├── mantenciones.py       → CRUD mantenciones + validación de conflictos
     ├── mantencion_feed.py    → Registro de actividades de mantenciones
-    └── dispositivos.py       → CRUD inventario de dispositivos informáticos
+    ├── dispositivos.py       → CRUD inventario de dispositivos informáticos
+    ├── tipos_dispositivo.py  → Catálogo de tipos de dispositivo (alimenta tipo_equipo)
+    ├── sla.py                → CRUD del catálogo sla_tipos_problema
+    ├── auditoria.py          → Registro y lectura de acciones administrativas
+    ├── eventos.py            → Historial de acciones por usuario (registro, catálogo y consulta)
+    ├── notificaciones.py     → Notificaciones in-app
+    └── menciones.py          → Menciones @ en comentarios
 ```
 
 Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y delega lógica.
@@ -54,7 +60,16 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 | `sla_cumplimiento` | Evaluación SLA por cada cierre de ticket |
 | `mantenciones` | Agenda de mantenciones con estados y asignación de técnico |
 | `mantencion_feed` | Registro de actividades de mantenciones |
-| `dispositivos` | Inventario de dispositivos informáticos (PCs y Notebooks) |
+| `dispositivos` | Inventario de dispositivos informáticos |
+| `tipos_dispositivo` | Catálogo de tipos válidos de equipo (`nombre` único, `activo`). `dispositivos.tipo_equipo` sigue siendo VARCHAR y se valida contra este catálogo |
+| `auditoria_admin` | Acciones administrativas: quién, qué acción, sobre qué entidad, detalle, cuándo |
+| `auditoria_eventos` | Historial de acciones de cada usuario sobre tickets, dispositivos y mantenciones: `id_usuario`, `accion`, `entidad_tipo`, `entidad_id`, `detalle` (máx. 500 caracteres), `fecha`. Índices por (usuario, fecha) y (entidad) |
+| `jornada_turnos` | Jornada única de STR: PK (`turno` dia/noche, `dia_semana`), `inicio`, `fin` (`HH:MM`). Sin filas de turno de día no hay jornada |
+| `jornada_turno_noche` | Registro de cada activación o desactivación del turno de noche (`activo`, `fecha`, `id_usuario`) |
+| `jornada_feriados` | Ajustes sobre los feriados del calendario: `agregar` (día no laborable propio) o `quitar` (feriado que se trabaja) |
+| `horarios_disponibilidad` | Horario de disponibilidad semanal de cada usuario de soporte o admin: PK (`id_usuario`, `dia_semana` 0=lunes…6=domingo), `atiende`, `inicio_1`/`fin_1`, `inicio_2`/`fin_2` (dos franjas por día). Un usuario sin filas se considera siempre disponible |
+| `notificaciones` | Notificaciones in-app por usuario |
+| `menciones` | Usuarios mencionados con @ en comentarios |
 
 ---
 
@@ -81,11 +96,12 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 | `id_usuario` | INT PK | |
 | `usuario` | VARCHAR | Username único |
 | `contrasena` | VARCHAR | Hash bcrypt con salt único |
-| `rol` | ENUM | `admin`, `soporte`, `usuario` |
+| `rol` | ENUM | `admin`, `soporte`, `usuario_rucaray`, `directivo` (consulta todo y participa en tickets, sin gestionar) (el rol de usuario final se llama `usuario_rucaray` en BD y API; en la UI se muestra como "usuario") |
 | `nombre` | VARCHAR | |
 | `apellido` | VARCHAR | |
 | `departamento` | VARCHAR | |
 | `puesto` | VARCHAR | |
+| `activo` | TINYINT | 1 = activo, 0 = inhabilitado (soft delete). Un inhabilitado no puede iniciar sesión y su token deja de ser válido de inmediato |
 
 ### Mantención
 | Campo | Tipo | Notas |
@@ -138,8 +154,11 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 | GET | `/` | ❌ | Estado de la API |
 | GET | `/version` | ❌ | Versión actual |
 | POST | `/login` | ❌ | Autenticación → retorna JWT |
-| POST | `/usuarios` | ❌ | Crear usuario (solo Postman) |
-| GET | `/usuarios` | ✅ | Listar usuarios |
+| POST | `/usuarios` | ✅ admin | Crear usuario (valida rol, contraseña ≥ 6, duplicados → 409) |
+| GET | `/usuarios` | ❌ | Listar usuarios activos (datos básicos). Con `incluir_inactivos=true` exige admin y devuelve todos con correo, departamento y `activo` |
+| PATCH | `/usuarios/{id}` | ✅ admin | Editar nombre, apellido, correo, departamento, puesto, rol. No permite cambiar el propio rol |
+| PATCH | `/usuarios/{id}/estado` | ✅ admin | Inhabilitar / reactivar. No permite inhabilitarse a sí mismo |
+| PATCH | `/usuarios/{id}/password` | ✅ admin | Resetear contraseña (≥ 6 caracteres) |
 
 ### Tickets
 | Método | Endpoint | Auth | Descripción |
@@ -148,12 +167,34 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 | GET | `/tickets/` | ✅ | Listar tickets (filtrado por rol, búsqueda, paginación) |
 | GET | `/tickets/{id}` | ❌ | Obtener ticket específico |
 | PATCH | `/tickets/{id}` | ✅ | Editar campos del ticket (control por rol) |
-| PATCH | `/tickets/{id}/estado` | ✅ | Actualizar estado + evaluación SLA |
+| PATCH | `/tickets/{id}/estado` | ✅ admin/soporte | Actualizar estado + evaluación SLA (roles `usuario_rucaray` y `directivo` → 403) |
 | PATCH | `/tickets/{id}/tipo-problema` | ✅ | Actualizar categoría + recalcular SLA |
 | POST | `/tickets/{id}/feed` | ❌ | Agregar comentario al feed |
 | GET | `/tickets/{id}/feed` | ❌ | Listar feed del ticket |
 | POST | `/tickets/{id}/cambios-estado` | ❌ | Registrar cambio de estado |
 | GET | `/tickets/{id}/cambios-estado` | ❌ | Listar historial de estados |
+
+### Administración y catálogos (solo admin, salvo lecturas indicadas)
+| Método | Endpoint | Auth | Descripción |
+|---|---|---|---|
+| GET | `/auditoria` | ✅ admin | Lista cronológica de acciones administrativas (`limit`, `offset`) |
+| GET | `/usuarios/{id}/historial` | ✅ el propio usuario o admin | Historial de acciones del usuario, del más reciente al más antiguo. Filtros `accion`, `entidad_tipo`, `desde`, `hasta` (AAAA-MM-DD, ambas incluidas), `limit` (1–100, def. 20), `offset`. Otro usuario → 403 |
+| GET | `/historial/acciones` | ✅ cualquier rol | Catálogo de acciones con su etiqueta legible, para filtros y textos |
+| GET | `/horario` | ✅ soporte o admin | Horario de disponibilidad propio (`null` si no lo configuró). Otros roles → 403 |
+| PUT | `/horario` | ✅ soporte o admin | Guarda el horario propio: `dias` con los 7 días (`dia_semana`, `atiende`, `inicio_1`, `fin_1`, `inicio_2`, `fin_2` en `HH:MM`). Valida franjas; error → 400 |
+| GET / PUT | `/jornada` | ✅ admin o directivo | Ver o guardar los turnos (`dia` y `noche`, 7 días cada uno) |
+| PUT | `/jornada/turno-noche` | ✅ admin o directivo | Activa o desactiva el turno de noche (`activo`) |
+| GET / POST | `/jornada/feriados` | ✅ admin o directivo | Lista por `anio`; agrega o restaura una fecha |
+| DELETE | `/jornada/feriados/{fecha}` | ✅ admin o directivo | La fecha vuelve a ser laborable |
+| GET | `/jornada/verificar` | ✅ | Indica si `fecha`, `hora_inicio`, `hora_fin` quedan fuera de jornada |
+| DELETE | `/horario` | ✅ soporte o admin | Quita el horario propio (vuelve a considerarse siempre disponible) |
+| GET | `/usuarios/{id}/disponibilidad` | ✅ cualquier rol | `{configurado, disponible, vuelve}` del usuario en este momento. `vuelve` = próxima franja (`AAAA-MM-DD HH:MM`) o `null` |
+| GET | `/sla-tipos-problema` | ✅ admin/soporte | Listar tipos de SLA (`solo_activos`) |
+| POST | `/sla-tipos-problema` | ✅ admin | Crear tipo (tiempos enteros > 0, mínimo ≤ máximo) |
+| PATCH | `/sla-tipos-problema/{id}` | ✅ admin | Editar / activar / desactivar |
+| GET | `/tipos-dispositivo` | ✅ cualquier rol | Listar catálogo (`solo_activos`) |
+| POST | `/tipos-dispositivo` | ✅ admin | Crear tipo de dispositivo |
+| PATCH | `/tipos-dispositivo/{id}` | ✅ admin | Renombrar (actualiza `dispositivos.tipo_equipo`) o activar/desactivar |
 
 ### Mantenciones
 | Método | Endpoint | Auth | Descripción |
@@ -171,8 +212,8 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 |---|---|---|---|
 | GET | `/dispositivos/` | ✅ | Listar dispositivos (filtro por tipo y área) |
 | GET | `/dispositivos/{id}` | ✅ | Obtener dispositivo específico |
-| POST | `/dispositivos/` | ✅ | Crear dispositivo (admin/soporte) |
-| PATCH | `/dispositivos/{id}` | ✅ | Actualizar dispositivo (admin/soporte) |
+| POST | `/dispositivos/` | ✅ | Crear dispositivo (admin/soporte). `tipo_equipo` debe existir y estar activo en el catálogo |
+| PATCH | `/dispositivos/{id}` | ✅ | Actualizar dispositivo (admin/soporte). Mismo criterio de `tipo_equipo` |
 
 ---
 
@@ -183,6 +224,7 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 - **Payload del token:** `{ sub: id_usuario, usuario: username, rol: rol, exp: timestamp }`
 - **Header requerido:** `Authorization: Bearer <token>`
 - **Contraseñas:** bcrypt con salt único por usuario
+- **Validación contra BD:** en cada request autenticado se consulta `usuarios.activo` y `usuarios.rol`; el rol efectivo es el de la BD, no el del token. Inhabilitar a un usuario o cambiarle el rol aplica de inmediato
 
 ---
 
@@ -192,11 +234,42 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 |---|---|---|---|
 | `admin` | Todos + todas las operaciones | Todas + gestión | CRUD completo |
 | `soporte` | Todos + todas las operaciones | Todas + gestión | CRUD completo |
-| `usuario` | Solo los propios (edición solo si abiertos) | Solo las propias | Solo lectura |
+| `usuario_rucaray` | Solo los propios (edición solo si abiertos) | Solo las propias | Solo lectura |
+| `directivo` | Todos (crea; edita solo los propios abiertos) | Todas (crea las propias) | Solo lectura |
 
 ---
 
+### Matriz de permisos por rol (fuente de verdad)
+
+Toda card nueva debe **respetar esta matriz** en sus criterios de aceptación: la regla se aplica en el backend (la UI solo oculta controles) y cualquier cambio se refleja aquí en el mismo PR.
+
+| Acción | admin | soporte | usuario (`usuario_rucaray`) | directivo |
+|---|---|---|---|---|
+| Crear ticket | ✅ | ✅ | ✅ | ✅ |
+| Ver listado de tickets | Todos | Todos | Solo los propios | Todos |
+| Editar ticket | Todos los campos (título, descripción, prioridad, dispositivo, tipo de problema) | Igual que admin | Solo título, descripción y dispositivo, **solo de sus tickets y solo si están abiertos** | Igual que usuario (solo los propios abiertos) |
+| Cambiar estado (cerrar / reabrir / en progreso / resuelto) | ✅ | ✅ | ❌ | ❌ |
+| Cambiar tipo de problema (recalcula SLA) | ✅ | ✅ | ❌ | ❌ |
+| Asignar ticket | A cualquier admin/soporte | Solo a sí mismo | ❌ | ❌ (tampoco se le puede asignar desde la app) |
+| Crear / ver mantenciones | ✅ todas | ✅ todas | Solo las propias | Ve todas, crea las propias; comenta solo en las propias |
+| Cambiar estado / reprogramar mantención | ✅ | ✅ | ❌ | ❌ |
+| Inventario de dispositivos | CRUD | CRUD | Solo lectura | Solo lectura |
+| Catálogos (SLA, tipos de dispositivo) | CRUD | Solo lectura de SLA | ❌ | ❌ |
+| Gestión de usuarios, auditoría | ✅ | ❌ | ❌ | ❌ |
+| Jornada laboral, turno de noche y feriados | ✅ | ❌ | ❌ | ✅ |
+
+Excepciones conocidas (deuda, ver pendientes): `GET /tickets/{id}`, el feed y `cambios-estado` de tickets no exigen autenticación.
+
 ## Auditoría automática
+
+**Jornada laboral (`repositories/jornada.py`):** una sola jornada para tickets y agenda. Cada turno tiene una franja por día; el de noche puede cruzar la medianoche y solo cuenta con el interruptor activo. Un feriado es una fecha del calendario y sus horas no cuentan en ningún turno (librería `holidays`, país `CL`). El plazo se fija al crear o reclasificar el ticket con el estado del interruptor en ese momento (`tickets.plazo_en_jornada = 1`); el tiempo real usa el registro de cambios del interruptor. Los cambios posteriores de turnos o feriados no mueven plazos ya fijados, pero sí afectan el tiempo real y el avance, que se calculan al consultar (`sla_porcentaje_usado`). Sin jornada configurada se calcula en horas corridas. Se usa la hora del servidor.
+
+**Administrativa (`auditoria_admin`):** crear, editar, inhabilitar y reactivar usuarios, cambio de rol, reset de contraseña, y alta/edición de tipos de SLA y de dispositivo. Solo lectura vía `GET /auditoria`.
+
+**Horario de disponibilidad (`horarios_disponibilidad`):** cada soporte o admin define su horario semanal (hasta dos franjas por día, que pueden terminar pasada la medianoche) y solo puede modificar el suyo. `repositories/horarios.py` calcula la disponibilidad al consultar con la hora del servidor; `GET /tickets/{id}` y `PATCH /tickets/{id}/asignar` devuelven `disponibilidad_asignado` (`null` si no hay técnico asignado). No se guarda nada en el ticket: si el técnico cambia su horario, la advertencia cambia sin tocarlo. Sin horario configurado no hay advertencia. No contempla feriados ni ausencias.
+
+**Historial por usuario (`auditoria_eventos`):** registra quién hizo qué sobre tickets (crear, comentar, cambiar estado, editar, cambiar tipo de problema, asignar), dispositivos (crear, editar) y mantenciones (crear, comentar, cambiar estado, reprogramar). El catálogo de acciones vive en `repositories/eventos.py` (`ACCIONES`); una acción fuera del catálogo no se registra (los inicios de sesión no entran). `registrar_evento()` es de mejor esfuerzo: si falla, queda en el log y la acción del usuario no se ve afectada. Se consulta con `GET /usuarios/{id}/historial`.
+
 
 **Tickets:**
 - `ticket_feed` → log de toda actividad (creación, comentarios, cambios, ediciones)
@@ -294,9 +367,13 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 - Notificaciones in-app (polling + BD + campana + badge + popover + sonido)
 - Notificaciones por email (SMTP plantaloslirios.cl — tickets y mantenciones)
 - Etiquetar usuarios en comentarios @ (menciones con modal, notificación y email diferenciado)
+- Panel admin: crear, editar, inhabilitar/reactivar usuarios y resetear contraseña (`POST /usuarios` ya no está abierto)
+- Catálogos administrables: tipos de SLA y tipos de dispositivo
+- Auditoría administrativa con vista de solo lectura
+- Restricción de acciones por rol aplicada en backend (cambio de estado y edición de tickets ajenos) + matriz de permisos documentada
 
 ### BACKLOG
-- Proteger endpoints sin autenticación (`GET /tickets/{id}`, feed, cambios-estado)
+- Proteger endpoints sin autenticación (`GET /tickets/{id}`, feed, cambios-estado). Nota: `POST /tickets/{id}/feed` toma `id_usuario` del body
 - Mover CORS a variables de entorno
 - Registro Histórico de Cumplimiento SLA
 - Cálculo Automático del KPI de Resolución TI
@@ -309,7 +386,10 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ## Pendientes técnicos conocidos
 
 - `GET /tickets/{id}` no requiere autenticación — pendiente proteger
-- Endpoints de feed y cambios-estado no requieren auth — pendiente revisar
+- Endpoints de feed y cambios-estado no requieren auth — pendiente revisar. `POST /tickets/{id}/feed` confía en el `id_usuario` enviado en el body
+- `GET /usuarios` (listado básico) no requiere auth
+- `ticket_feed.tipo` es un ENUM que no incluye `edicion` ni `cambio_categoria`: esos eventos se guardan con tipo vacío y solo se distinguen por el texto del detalle. El historial nuevo no depende de eso, pero el feed del ticket los muestra sin tipo
+- El esquema de BD no está versionado en el repo: los cambios de tabla se aplican a mano (script SQL entregado con cada card)
 - CORS hardcodeado en `main.py` — pendiente mover a `.env`
 
 ---
@@ -327,6 +407,11 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 | tiempo_objetivo_horas en ticket | Preserva historial SLA aunque cambie configuración futura |
 | Serialización en repository | Evita errores de tipo timedelta/date en respuestas JSON |
 | Validación en FE y BE | FE es primera línea (UX); BE es última línea (seguridad) |
+| Validar `activo` y `rol` contra BD en cada request | El JWT dura 8 h; sin esto, inhabilitar un usuario o bajarle el rol no tendría efecto hasta que expire |
+| Catálogo de tipos de dispositivo sin FK | `dispositivos.tipo_equipo` sigue siendo VARCHAR (sin migración riesgosa de datos); se valida contra el catálogo al crear/editar y el renombre propaga el cambio |
+| Soft delete de usuarios (`activo`) | Preserva el historial de tickets, feed y auditoría |
+| `auditoria_eventos` como registro único, además de los feeds | Un solo lugar para consultar el historial de un usuario con filtros. Los feeds de ticket y mantención siguen siendo la línea de tiempo visible en cada detalle; el registro nuevo se escribe junto a ellos. `auditoria_admin` se mantiene aparte |
+| Disponibilidad calculada al consultar, no guardada en el ticket | El horario cambia y una marca guardada quedaría desactualizada; la card «Horarios laborales» decidirá si hace falta una marca histórica |
 
 ---
 

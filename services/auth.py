@@ -4,6 +4,8 @@ from dotenv import load_dotenv
 from fastapi import Request, HTTPException, status, Depends
 import os
 
+from repositories import usuarios as usuarios_repo
+
 load_dotenv()
 
 # Clave secreta para codificar los tokens
@@ -59,6 +61,23 @@ def obtener_payload(request: Request) -> dict:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token inválido o expirado",
         )
+
+    # El token vive hasta 8 h: se valida contra BD para que inhabilitar un
+    # usuario o cambiarle el rol tenga efecto inmediato en todos los endpoints.
+    try:
+        id_usuario = int(payload.get("sub"))
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Subject (sub) inválido",
+        )
+    acceso = usuarios_repo.obtener_acceso_actual(id_usuario)
+    if not acceso or not acceso["activo"]:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Usuario inhabilitado o inexistente",
+        )
+    payload["rol"] = acceso["rol"]
     return payload
 
 

@@ -1,4 +1,5 @@
 from database import get_connection
+from repositories.usuarios import ROLES_VEN_TODO
 from typing import Optional
 from datetime import timedelta
 from repositories import mantencion_feed
@@ -103,7 +104,7 @@ def crear_mantencion(
     return id_mantencion
 
 
-# Listar mantenciones — admin/soporte ven todas, usuario solo las propias
+# Listar mantenciones — admin/soporte/directivo ven todas, usuario solo las propias
 def listar_mantenciones(
     rol: str,
     id_usuario: int,
@@ -125,7 +126,7 @@ def listar_mantenciones(
         where_clauses = []
         params = []
 
-        if rol not in ('admin', 'soporte'):
+        if rol not in ROLES_VEN_TODO:
             where_clauses.append('m.id_usuario_solicitante = %s')
             params.append(id_usuario)
 
