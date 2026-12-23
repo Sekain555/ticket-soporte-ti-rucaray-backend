@@ -93,7 +93,7 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 | `id_usuario` | INT PK | |
 | `usuario` | VARCHAR | Username único |
 | `contrasena` | VARCHAR | Hash bcrypt con salt único |
-| `rol` | ENUM | `admin`, `soporte`, `usuario_rucaray` (el rol de usuario final se llama `usuario_rucaray` en BD y API; en la UI se muestra como "usuario") |
+| `rol` | ENUM | `admin`, `soporte`, `usuario_rucaray`, `directivo` (consulta todo y participa en tickets, sin gestionar) (el rol de usuario final se llama `usuario_rucaray` en BD y API; en la UI se muestra como "usuario") |
 | `nombre` | VARCHAR | |
 | `apellido` | VARCHAR | |
 | `departamento` | VARCHAR | |
@@ -164,7 +164,7 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 | GET | `/tickets/` | ✅ | Listar tickets (filtrado por rol, búsqueda, paginación) |
 | GET | `/tickets/{id}` | ❌ | Obtener ticket específico |
 | PATCH | `/tickets/{id}` | ✅ | Editar campos del ticket (control por rol) |
-| PATCH | `/tickets/{id}/estado` | ✅ admin/soporte | Actualizar estado + evaluación SLA (rol `usuario_rucaray` → 403) |
+| PATCH | `/tickets/{id}/estado` | ✅ admin/soporte | Actualizar estado + evaluación SLA (roles `usuario_rucaray` y `directivo` → 403) |
 | PATCH | `/tickets/{id}/tipo-problema` | ✅ | Actualizar categoría + recalcular SLA |
 | POST | `/tickets/{id}/feed` | ❌ | Agregar comentario al feed |
 | GET | `/tickets/{id}/feed` | ❌ | Listar feed del ticket |
@@ -227,6 +227,7 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 | `admin` | Todos + todas las operaciones | Todas + gestión | CRUD completo |
 | `soporte` | Todos + todas las operaciones | Todas + gestión | CRUD completo |
 | `usuario_rucaray` | Solo los propios (edición solo si abiertos) | Solo las propias | Solo lectura |
+| `directivo` | Todos (crea; edita solo los propios abiertos) | Todas (crea las propias) | Solo lectura |
 
 ---
 
@@ -234,19 +235,19 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 
 Toda card nueva debe **respetar esta matriz** en sus criterios de aceptación: la regla se aplica en el backend (la UI solo oculta controles) y cualquier cambio se refleja aquí en el mismo PR.
 
-| Acción | admin | soporte | usuario (`usuario_rucaray`) |
-|---|---|---|---|
-| Crear ticket | ✅ | ✅ | ✅ |
-| Ver listado de tickets | Todos | Todos | Solo los propios |
-| Editar ticket | Todos los campos (título, descripción, prioridad, dispositivo, tipo de problema) | Igual que admin | Solo título, descripción y dispositivo, **solo de sus tickets y solo si están abiertos** |
-| Cambiar estado (cerrar / reabrir / en progreso / resuelto) | ✅ | ✅ | ❌ |
-| Cambiar tipo de problema (recalcula SLA) | ✅ | ✅ | ❌ |
-| Asignar ticket | A cualquier admin/soporte | Solo a sí mismo | ❌ |
-| Crear / ver mantenciones | ✅ todas | ✅ todas | Solo las propias |
-| Cambiar estado / reprogramar mantención | ✅ | ✅ | ❌ |
-| Inventario de dispositivos | CRUD | CRUD | Solo lectura |
-| Catálogos (SLA, tipos de dispositivo) | CRUD | Solo lectura de SLA | ❌ |
-| Gestión de usuarios, auditoría | ✅ | ❌ | ❌ |
+| Acción | admin | soporte | usuario (`usuario_rucaray`) | directivo |
+|---|---|---|---|---|
+| Crear ticket | ✅ | ✅ | ✅ | ✅ |
+| Ver listado de tickets | Todos | Todos | Solo los propios | Todos |
+| Editar ticket | Todos los campos (título, descripción, prioridad, dispositivo, tipo de problema) | Igual que admin | Solo título, descripción y dispositivo, **solo de sus tickets y solo si están abiertos** | Igual que usuario (solo los propios abiertos) |
+| Cambiar estado (cerrar / reabrir / en progreso / resuelto) | ✅ | ✅ | ❌ | ❌ |
+| Cambiar tipo de problema (recalcula SLA) | ✅ | ✅ | ❌ | ❌ |
+| Asignar ticket | A cualquier admin/soporte | Solo a sí mismo | ❌ | ❌ (tampoco se le puede asignar desde la app) |
+| Crear / ver mantenciones | ✅ todas | ✅ todas | Solo las propias | Ve todas, crea las propias; comenta solo en las propias |
+| Cambiar estado / reprogramar mantención | ✅ | ✅ | ❌ | ❌ |
+| Inventario de dispositivos | CRUD | CRUD | Solo lectura | Solo lectura |
+| Catálogos (SLA, tipos de dispositivo) | CRUD | Solo lectura de SLA | ❌ | ❌ |
+| Gestión de usuarios, auditoría | ✅ | ❌ | ❌ | ❌ |
 
 Excepciones conocidas (deuda, ver pendientes): `GET /tickets/{id}`, el feed y `cambios-estado` de tickets no exigen autenticación.
 

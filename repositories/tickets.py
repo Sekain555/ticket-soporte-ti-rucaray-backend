@@ -3,6 +3,7 @@ from repositories.ticket_feed import agregar_comentario
 from typing import Optional
 from repositories import notificaciones as notif_repo
 from repositories import eventos
+from repositories.usuarios import ROLES_VEN_TODO
 from services.email import enviar_email_multiples
 from services.email import enviar_email, enviar_email_multiples
 from templates.email_templates import (
@@ -170,7 +171,7 @@ def listar_tickets(
         where_clauses = []
         params = []
 
-        if rol not in ("admin", "soporte"):
+        if rol not in ROLES_VEN_TODO:
             where_clauses.append("t.id_usuario = %s")
             params.append(id_usuario)
 

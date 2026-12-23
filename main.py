@@ -688,6 +688,11 @@ def agregar_comentario_mantencion_endpoint(
         comentario = data.get("comentario", "").strip()
         if not comentario:
             raise HTTPException(status_code=400, detail="El comentario es obligatorio")
+        # El directivo consulta las mantenciones ajenas, pero solo comenta en las propias
+        if current_user["rol"] == "directivo":
+            mantencion = mantenciones.obtener_mantencion(id_mantencion)
+            if not mantencion or mantencion["id_usuario_solicitante"] != current_user["id_usuario"]:
+                raise HTTPException(status_code=403, detail="No autorizado")
         id_feed = mantencion_feed.agregar_evento(
             id_mantencion, current_user["id_usuario"], "comentario", comentario
         )
