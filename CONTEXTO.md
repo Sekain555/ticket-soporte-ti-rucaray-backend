@@ -25,7 +25,8 @@ Patrón Repository con separación en capas:
 ```
 main.py (API Gateway)
 ├── services/
-│   └── auth.py              → Lógica JWT y autenticación (expiración 8h)
+│   ├── auth.py              → Lógica JWT y autenticación (expiración 8h)
+│   └── sistemas.py          → Reconoce los tickets de los sistemas del asistente
 └── repositories/
     ├── tickets.py            → CRUD tickets + auditoría automática + SLA
     ├── usuarios.py           → Gestión de usuarios
@@ -165,7 +166,7 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 | Método | Endpoint | Auth | Descripción |
 |---|---|---|---|
 | POST | `/tickets/` | ✅ | Crear ticket (asigna SLA automáticamente) |
-| GET | `/tickets/` | ✅ | Listar tickets (filtrado por rol, búsqueda, paginación) |
+| GET | `/tickets/` | ✅ | Listar tickets (filtrado por rol, estado y asignación; búsqueda, orden, paginación) |
 | GET | `/tickets/{id}` | ✅ | Obtener ticket específico |
 | PATCH | `/tickets/{id}` | ✅ | Editar campos del ticket (control por rol) |
 | PATCH | `/tickets/{id}/estado` | ✅ admin/soporte | Actualizar estado + evaluación SLA (roles `usuario_rucaray` y `directivo` → 403) |
@@ -233,6 +234,8 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 - Se envía en el encabezado `X-API-Key` y actúa como su dueño, con el rol vigente en BD.
 - Solo admite `GET`, `HEAD` y `OPTIONS`; cualquier otro método responde 403.
 - `POST /tokens` emite (y anula el anterior) y `DELETE /tokens` revoca. Solo admin con sesión iniciada.
+- En las rutas de tickets solo alcanza los de los sistemas configurados: los que nombran en «Dispositivo afectado» alguno de `SISTEMAS_ASISTENTE` (palabra completa, sin distinguir mayúsculas ni tildes). Solución temporal en `services/sistemas.py` hasta que el inventario registre sistemas. El resto de las rutas de consulta no tiene este límite.
+- Con token, `GET /tickets/` entrega por defecto los pendientes ordenados por fecha límite, y `GET /tickets/{id}` incluye `historial` y `cambios_estado`.
 
 ---
 
@@ -329,6 +332,7 @@ Los campos `TIME` y `DATE` de MySQL retornan como `timedelta` y `date` de Python
 ### Variables de entorno (`.env`)
 ```
 SECRET_KEY=...
+SISTEMAS_ASISTENTE=STR,SIR,SCR,SISTEMA CALIDAD RUCARAY   # opcional; este es el valor por defecto
 DB_HOST=...
 DB_USER=...
 DB_PASSWORD=...

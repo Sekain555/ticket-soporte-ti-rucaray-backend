@@ -6,6 +6,7 @@ from repositories import eventos
 from repositories import jornada
 from repositories import menciones as menciones_repo
 from repositories.usuarios import ROLES_VEN_TODO
+from services.sistemas import es_de_sistemas
 from services.email import enviar_email_multiples
 from services.email import enviar_email, enviar_email_multiples
 from templates.email_templates import (
@@ -141,6 +142,8 @@ def listar_tickets(
     limit: int = 10,
     offset: int = 0,
     search: Optional[str] = None,
+    asignado: Optional[str] = None,
+    solo_sistemas: bool = False,
 ):
     conn = None
     cursor = None
@@ -162,6 +165,8 @@ def listar_tickets(
             "fecha_creacion": "fecha_creacion",
             "fecha_actualizacion": "fecha_actualizacion",
             "id_ticket": "id_ticket",
+            # Los tickets sin plazo quedan al final en ambos sentidos
+            "fecha_limite_resolucion": "fecha_limite_resolucion IS NULL, fecha_limite_resolucion",
             "prioridad": "CASE prioridad WHEN 'alta' THEN 3 WHEN 'media' THEN 2 WHEN 'baja' THEN 1 ELSE 0 END",
         }
 
@@ -183,10 +188,32 @@ def listar_tickets(
             where_clauses.append("t.id_usuario = %s")
             params.append(id_usuario)
 
+        if asignado == "mi":
+            where_clauses.append("t.id_asignado = %s")
+            params.append(id_usuario)
+        elif asignado == "sin_asignar":
+            where_clauses.append("t.id_asignado IS NULL")
+
+        if solo_sistemas:
+            cursor.execute("SELECT id_ticket, dispositivo FROM tickets")
+            ids = [
+                t["id_ticket"]
+                for t in cursor.fetchall()
+                if es_de_sistemas(t["dispositivo"])
+            ]
+            if ids:
+                marcas = ",".join(["%s"] * len(ids))
+                where_clauses.append(f"t.id_ticket IN ({marcas})")
+                params.extend(ids)
+            else:
+                where_clauses.append("1 = 0")
+
         if estado:
             estado = estado.strip().lower()
             db_estado = ESTADOS_MAP.get(estado)
-            if db_estado:
+            if estado == "pendientes":
+                where_clauses.append("estado IN ('abierto', 'en progreso')")
+            elif db_estado:
                 where_clauses.append("estado = %s")
                 params.append(db_estado)
 
@@ -238,16 +265,22 @@ def listar_tickets(
 
 
 # Obtener detalles de un ticket
-def puede_ver_ticket(id_ticket: int, id_usuario: int, rol: str):
+def puede_ver_ticket(
+    id_ticket: int, id_usuario: int, rol: str, solo_sistemas: bool = False
+):
     """Misma regla del listado, más los mencionados. None si el ticket no existe."""
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
-    cursor.execute("SELECT id_usuario FROM tickets WHERE id_ticket = %s", (id_ticket,))
+    cursor.execute(
+        "SELECT id_usuario, dispositivo FROM tickets WHERE id_ticket = %s", (id_ticket,)
+    )
     ticket = cursor.fetchone()
     cursor.close()
     conn.close()
     if not ticket:
         return None
+    if solo_sistemas and not es_de_sistemas(ticket["dispositivo"]):
+        return False
     if rol in ROLES_VEN_TODO or ticket["id_usuario"] == id_usuario:
         return True
     return menciones_repo.es_mencionado(id_usuario, id_ticket, "ticket")

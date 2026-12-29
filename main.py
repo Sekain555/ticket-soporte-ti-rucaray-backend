@@ -522,10 +522,14 @@ def crear_ticket_endpoint(ticket: dict, request: Request):
 @app.get("/tickets/")
 def listar_tickets_endpoint(
     request: Request,
-    sort_by: str = Query(None),
+    sort_by: str = Query(
+        None,
+        description="fecha_creacion | fecha_actualizacion | id_ticket | prioridad | fecha_limite_resolucion",
+    ),
     order: str = Query(None),
     estado: str = Query(
-        None, description="abierto | en_progreso | resuelto | cerrado | todos"
+        None,
+        description="abierto | en_progreso | pendientes | resuelto | cerrado | todos. Con token, por defecto pendientes",
     ),
     limit: int = Query(
         10, ge=1, le=100, description="Cantidad de tickets por página (default 10)"
@@ -534,16 +538,28 @@ def listar_tickets_endpoint(
         0, ge=0, description="Desplazamiento para paginación (default 0)"
     ),
     search: str = Query(None, description="Búsqueda por título, descripción o ID"),
+    asignado: str = Query(
+        None,
+        pattern="^(mi|sin_asignar)$",
+        description="mi: asignados a quien consulta | sin_asignar",
+    ),
 ):
+    """Con token de acceso solo devuelve tickets de los sistemas configurados."""
     payload = auth.obtener_payload(request)
     rol = payload.get("rol")
     id_usuario = payload.get("sub")
 
     estado_norm = (estado or "").strip().lower()
+    con_token = _con_token_api(request)
+    if con_token:
+        estado_norm = estado_norm or "pendientes"
+        if not sort_by:
+            sort_by, order = "fecha_limite_resolucion", order or "asc"
+
     if estado_norm in ("", "todos"):
         estado_param = None
     else:
-        ALLOWED = {"abierto", "en_progreso", "resuelto", "cerrado"}
+        ALLOWED = {"abierto", "en_progreso", "pendientes", "resuelto", "cerrado"}
         estado_param = estado_norm if estado_norm in ALLOWED else None
 
     return tickets.listar_tickets(
@@ -555,14 +571,23 @@ def listar_tickets_endpoint(
         search=search,
         limit=limit,
         offset=offset,
+        asignado=asignado,
+        solo_sistemas=con_token,
     )
+
+
+def _con_token_api(request: Request) -> bool:
+    return bool(request.headers.get(auth.HEADER_TOKEN_API))
 
 
 def _usuario_que_ve_ticket(request: Request, id_ticket: int) -> dict:
     """Exige sesión (o token) y que el ticket sea visible para quien pregunta."""
     current_user = auth.obtener_usuario_desde_request(request)
     visible = tickets.puede_ver_ticket(
-        id_ticket, current_user["id_usuario"], current_user["rol"]
+        id_ticket,
+        current_user["id_usuario"],
+        current_user["rol"],
+        solo_sistemas=_con_token_api(request),
     )
     if visible is None:
         raise HTTPException(status_code=404, detail="Ticket no encontrado")
@@ -578,6 +603,10 @@ def obtener_ticket_endpoint(id_ticket: int, request: Request):
     ticket = tickets.obtener_ticket(id_ticket)
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket no encontrado")
+    if _con_token_api(request):
+        # El asistente recibe el ticket completo en una sola consulta
+        ticket["historial"] = ticket_feed.listar_feed(id_ticket)
+        ticket["cambios_estado"] = cambios_estado.listar_cambios_estado(id_ticket)
     return _ticket_con_disponibilidad(ticket)
 
 

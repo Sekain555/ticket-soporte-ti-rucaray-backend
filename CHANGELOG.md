@@ -4,11 +4,14 @@
 
 ### Added
 - Token de acceso de solo lectura para el servidor MCP: vence a los 30 días, se envía en `X-API-Key` y lo emite o anula un admin (`POST /tokens`, `DELETE /tokens`).
+- El listado de tickets filtra por asignación (`asignado=mi|sin_asignar`), por pendientes (`estado=pendientes`) y ordena por fecha límite.
+- Con el token, el detalle de un ticket incluye su historial y sus cambios de estado.
 
 ### Security
 - El detalle, el historial y los cambios de estado de un ticket exigen iniciar sesión, y cada persona ve solo los tickets que le corresponden.
 - Los comentarios quedan a nombre de quien inició sesión.
 - Se eliminó `POST /tickets/{id}/cambios-estado`.
+- El token solo accede a tickets de los sistemas configurados (por «Dispositivo afectado»).
 
 ---
 
