@@ -413,6 +413,18 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 | `auditoria_eventos` como registro único, además de los feeds | Un solo lugar para consultar el historial de un usuario con filtros. Los feeds de ticket y mantención siguen siendo la línea de tiempo visible en cada detalle; el registro nuevo se escribe junto a ellos. `auditoria_admin` se mantiene aparte |
 | Disponibilidad calculada al consultar, no guardada en el ticket | El horario cambia y una marca guardada quedaría desactualizada; la card «Horarios laborales» decidirá si hace falta una marca histórica |
 
+### Integración MCP (definida, sin implementar)
+
+| Decisión | Razón |
+|---|---|
+| El asistente se identifica con un token personal del usuario, primero de solo lectura | Actúa en nombre del usuario y ve lo mismo que él; la escritura queda para la última fase |
+| Token aleatorio guardado como hash, con vencimiento de 30 días y revocable | Se anula al instante; poca exposición si alguien lo captura |
+| Servidor MCP en Rust, con el SDK oficial `rmcp` | Se quiere explorar el lenguaje; el backend sigue en Python |
+| Repositorio propio `mcp-ticket`, junto a backend y frontend | El código corre en el notebook del usuario, no en el servidor |
+| Se entrega el ticket completo en texto: datos, personas, SLA y todo el historial | Los tickets no tienen adjuntos y su uso no ha mostrado información sensible |
+| Conexión por HTTP en la red de la planta | HTTPS no está configurado; el token viaja sin cifrar, lo que se acota con vencimiento corto y solo lectura |
+| Claude como asistente principal; modelo local como alternativa | No hay equipo suficiente para un modelo local capaz; el servidor MCP no depende de Claude para poder conectarlo después |
+
 ---
 
 ## Notas de desarrollo
