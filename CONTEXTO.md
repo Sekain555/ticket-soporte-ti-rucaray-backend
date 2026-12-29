@@ -69,6 +69,7 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 | `jornada_feriados` | Ajustes sobre los feriados del calendario: `agregar` (día no laborable propio) o `quitar` (feriado que se trabaja) |
 | `horarios_disponibilidad` | Horario de disponibilidad semanal de cada usuario de soporte o admin: PK (`id_usuario`, `dia_semana` 0=lunes…6=domingo), `atiende`, `inicio_1`/`fin_1`, `inicio_2`/`fin_2` (dos franjas por día). Un usuario sin filas se considera siempre disponible |
 | `notificaciones` | Notificaciones in-app por usuario |
+| `tokens_api` | Tokens de solo lectura (servidor MCP): dueño, hash SHA-256, alcance, origen, creación, expiración, último uso y `activo` |
 | `menciones` | Usuarios mencionados con @ en comentarios |
 
 ---
@@ -225,6 +226,15 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 - **Header requerido:** `Authorization: Bearer <token>`
 - **Contraseñas:** bcrypt con salt único por usuario
 - **Validación contra BD:** en cada request autenticado se consulta `usuarios.activo` y `usuarios.rol`; el rol efectivo es el de la BD, no el del token. Inhabilitar a un usuario o cambiarle el rol aplica de inmediato
+
+---
+
+### Token de solo lectura (servidor MCP)
+
+- Se envía en el encabezado `X-API-Key` y actúa como su dueño, con el rol vigente en BD.
+- Solo admite `GET`, `HEAD` y `OPTIONS`; cualquier otro método responde 403.
+- `POST /tokens` emite (y anula el anterior) y `DELETE /tokens` revoca. Solo admin con sesión iniciada.
+- Las rutas que hoy no piden autenticación tampoco revisan este token.
 
 ---
 
