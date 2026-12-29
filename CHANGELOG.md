@@ -5,6 +5,11 @@
 ### Added
 - Token de acceso de solo lectura para el servidor MCP: vence a los 30 días, se envía en `X-API-Key` y lo emite o anula un admin (`POST /tokens`, `DELETE /tokens`).
 
+### Security
+- El detalle, el historial y los cambios de estado de un ticket exigen iniciar sesión, y cada persona ve solo los tickets que le corresponden.
+- Los comentarios quedan a nombre de quien inició sesión.
+- Se eliminó `POST /tickets/{id}/cambios-estado`.
+
 ---
 
 ## [1.6.0] — 2026-12-23

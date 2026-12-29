@@ -4,6 +4,7 @@ from typing import Optional
 from repositories import notificaciones as notif_repo
 from repositories import eventos
 from repositories import jornada
+from repositories import menciones as menciones_repo
 from repositories.usuarios import ROLES_VEN_TODO
 from services.email import enviar_email_multiples
 from services.email import enviar_email, enviar_email_multiples
@@ -237,6 +238,21 @@ def listar_tickets(
 
 
 # Obtener detalles de un ticket
+def puede_ver_ticket(id_ticket: int, id_usuario: int, rol: str):
+    """Misma regla del listado, más los mencionados. None si el ticket no existe."""
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute("SELECT id_usuario FROM tickets WHERE id_ticket = %s", (id_ticket,))
+    ticket = cursor.fetchone()
+    cursor.close()
+    conn.close()
+    if not ticket:
+        return None
+    if rol in ROLES_VEN_TODO or ticket["id_usuario"] == id_usuario:
+        return True
+    return menciones_repo.es_mencionado(id_usuario, id_ticket, "ticket")
+
+
 def obtener_ticket(id_ticket):
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
