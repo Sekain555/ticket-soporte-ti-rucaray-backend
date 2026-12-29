@@ -166,14 +166,13 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 |---|---|---|---|
 | POST | `/tickets/` | ✅ | Crear ticket (asigna SLA automáticamente) |
 | GET | `/tickets/` | ✅ | Listar tickets (filtrado por rol, búsqueda, paginación) |
-| GET | `/tickets/{id}` | ❌ | Obtener ticket específico |
+| GET | `/tickets/{id}` | ✅ | Obtener ticket específico |
 | PATCH | `/tickets/{id}` | ✅ | Editar campos del ticket (control por rol) |
 | PATCH | `/tickets/{id}/estado` | ✅ admin/soporte | Actualizar estado + evaluación SLA (roles `usuario_rucaray` y `directivo` → 403) |
 | PATCH | `/tickets/{id}/tipo-problema` | ✅ | Actualizar categoría + recalcular SLA |
-| POST | `/tickets/{id}/feed` | ❌ | Agregar comentario al feed |
-| GET | `/tickets/{id}/feed` | ❌ | Listar feed del ticket |
-| POST | `/tickets/{id}/cambios-estado` | ❌ | Registrar cambio de estado |
-| GET | `/tickets/{id}/cambios-estado` | ❌ | Listar historial de estados |
+| POST | `/tickets/{id}/feed` | ✅ | Agregar comentario al feed |
+| GET | `/tickets/{id}/feed` | ✅ | Listar feed del ticket |
+| GET | `/tickets/{id}/cambios-estado` | ✅ | Listar historial de estados |
 
 ### Administración y catálogos (solo admin, salvo lecturas indicadas)
 | Método | Endpoint | Auth | Descripción |
@@ -234,7 +233,6 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 - Se envía en el encabezado `X-API-Key` y actúa como su dueño, con el rol vigente en BD.
 - Solo admite `GET`, `HEAD` y `OPTIONS`; cualquier otro método responde 403.
 - `POST /tokens` emite (y anula el anterior) y `DELETE /tokens` revoca. Solo admin con sesión iniciada.
-- Las rutas que hoy no piden autenticación tampoco revisan este token.
 
 ---
 
@@ -268,7 +266,7 @@ Toda card nueva debe **respetar esta matriz** en sus criterios de aceptación: l
 | Gestión de usuarios, auditoría | ✅ | ❌ | ❌ | ❌ |
 | Jornada laboral, turno de noche y feriados | ✅ | ❌ | ❌ | ✅ |
 
-Excepciones conocidas (deuda, ver pendientes): `GET /tickets/{id}`, el feed y `cambios-estado` de tickets no exigen autenticación.
+El detalle, el feed y los cambios de estado de un ticket exigen sesión o token: admin, soporte y directivo ven todos; el resto, los propios y aquellos donde fue mencionado. El autor de un comentario sale de la sesión.
 
 ## Auditoría automática
 
@@ -383,7 +381,6 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 - Restricción de acciones por rol aplicada en backend (cambio de estado y edición de tickets ajenos) + matriz de permisos documentada
 
 ### BACKLOG
-- Proteger endpoints sin autenticación (`GET /tickets/{id}`, feed, cambios-estado). Nota: `POST /tickets/{id}/feed` toma `id_usuario` del body
 - Mover CORS a variables de entorno
 - Registro Histórico de Cumplimiento SLA
 - Cálculo Automático del KPI de Resolución TI
@@ -395,8 +392,6 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 
 ## Pendientes técnicos conocidos
 
-- `GET /tickets/{id}` no requiere autenticación — pendiente proteger
-- Endpoints de feed y cambios-estado no requieren auth — pendiente revisar. `POST /tickets/{id}/feed` confía en el `id_usuario` enviado en el body
 - `GET /usuarios` (listado básico) no requiere auth
 - `ticket_feed.tipo` es un ENUM que no incluye `edicion` ni `cambio_categoria`: esos eventos se guardan con tipo vacío y solo se distinguen por el texto del detalle. El historial nuevo no depende de eso, pero el feed del ticket los muestra sin tipo
 - El esquema de BD no está versionado en el repo: los cambios de tabla se aplican a mano (script SQL entregado con cada card)

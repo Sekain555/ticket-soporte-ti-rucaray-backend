@@ -558,9 +558,23 @@ def listar_tickets_endpoint(
     )
 
 
+def _usuario_que_ve_ticket(request: Request, id_ticket: int) -> dict:
+    """Exige sesión (o token) y que el ticket sea visible para quien pregunta."""
+    current_user = auth.obtener_usuario_desde_request(request)
+    visible = tickets.puede_ver_ticket(
+        id_ticket, current_user["id_usuario"], current_user["rol"]
+    )
+    if visible is None:
+        raise HTTPException(status_code=404, detail="Ticket no encontrado")
+    if not visible:
+        raise HTTPException(status_code=403, detail="No tienes acceso a este ticket")
+    return current_user
+
+
 # Obtener ticket por ID
 @app.get("/tickets/{id_ticket}")
-def obtener_ticket_endpoint(id_ticket: int):
+def obtener_ticket_endpoint(id_ticket: int, request: Request):
+    _usuario_que_ve_ticket(request, id_ticket)
     ticket = tickets.obtener_ticket(id_ticket)
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket no encontrado")
@@ -613,15 +627,18 @@ def actualizar_estado_ticket_endpoint(id_ticket: int, data: dict, request: Reque
 
 # Comentarios y actividades (feed)
 @app.post("/tickets/{id_ticket}/feed")
-def agregar_comentario_endpoint(id_ticket: int, data: dict):
+def agregar_comentario_endpoint(id_ticket: int, data: dict, request: Request):
+    # El autor es quien inició sesión, no el que envíe el cuerpo
+    current_user = _usuario_que_ve_ticket(request, id_ticket)
     id_comentario = ticket_feed.agregar_comentario(
-        id_ticket, "comentario", data["id_usuario"], data["comentario"]
+        id_ticket, "comentario", current_user["id_usuario"], data["comentario"]
     )
     return {"id_comentario": id_comentario}
 
 
 @app.get("/tickets/{id_ticket}/feed")
-def listar_feed_endpoint(id_ticket: int):
+def listar_feed_endpoint(id_ticket: int, request: Request):
+    _usuario_que_ve_ticket(request, id_ticket)
     feed = ticket_feed.listar_feed(id_ticket)
     if not feed:
         raise HTTPException(status_code=404, detail="Feed no encontrado")
@@ -629,16 +646,9 @@ def listar_feed_endpoint(id_ticket: int):
 
 
 # Cambios de estado
-@app.post("/tickets/{id_ticket}/cambios-estado")
-def agregar_cambio_estado_endpoint(id_ticket: int, data: dict):
-    id_cambio = cambios_estado.agregar_cambio_estado(
-        id_ticket, data["id_usuario"], data["estado_anterior"], data["estado_nuevo"]
-    )
-    return {"id_cambio": id_cambio}
-
-
 @app.get("/tickets/{id_ticket}/cambios-estado")
-def listar_cambios_estado_endpoint(id_ticket: int):
+def listar_cambios_estado_endpoint(id_ticket: int, request: Request):
+    _usuario_que_ve_ticket(request, id_ticket)
     return cambios_estado.listar_cambios_estado(id_ticket)
 
 
