@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- Token de acceso de solo lectura para el servidor MCP: vence a los 30 días, se envía en `X-API-Key` y lo emite o anula un admin (`POST /tokens`, `DELETE /tokens`).
+
 ---
 
 ## [1.6.0] — 2026-12-23

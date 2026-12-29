@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 from fastapi import Request, HTTPException, status, Depends
 import os
 
+from repositories import tokens_api
 from repositories import usuarios as usuarios_repo
 
 load_dotenv()
@@ -11,6 +12,8 @@ load_dotenv()
 # Clave secreta para codificar los tokens
 SECRET_KEY = os.getenv("SECRET_KEY")
 ALGORITHM = "HS256"
+# Encabezado con el que se identifican los clientes de solo lectura (servidor MCP)
+HEADER_TOKEN_API = "X-API-Key"
 
 
 def crear_token(usuario: dict):
@@ -53,7 +56,25 @@ def _extraer_token_de_header(request: Request) -> str:
     return parts[1]
 
 
+def _payload_de_token_api(token_api: str) -> dict:
+    dueno = tokens_api.validar(token_api)
+    if not dueno:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token de acceso inválido, vencido o anulado",
+        )
+    return {
+        "sub": str(dueno["id_usuario"]),
+        "usuario": dueno["usuario"],
+        "rol": dueno["rol"],
+    }
+
+
 def obtener_payload(request: Request) -> dict:
+    token_api = request.headers.get(HEADER_TOKEN_API)
+    if token_api:
+        return _payload_de_token_api(token_api)
+
     token = _extraer_token_de_header(request)
     payload = verificar_token(token)
     if not payload:

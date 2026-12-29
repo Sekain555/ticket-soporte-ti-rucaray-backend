@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from fastapi import FastAPI, HTTPException, Request, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from mysql.connector import errors as mysql_errors
 from repositories import (
     cambios_estado,
@@ -16,6 +17,7 @@ from repositories import (
     eventos,
     horarios,
     jornada,
+    tokens_api,
 )
 from services import auth
 from version import __version__
@@ -29,6 +31,20 @@ origins = [
     "http://127.0.0.1:8100",  # a veces Ionic sirve con 127
     "http://192.168.4.246:2000",
 ]
+
+@app.middleware("http")
+async def token_api_solo_lectura(request: Request, call_next):
+    """Con un token de acceso no se puede modificar nada, en ningún endpoint."""
+    if request.headers.get(auth.HEADER_TOKEN_API) and request.method not in (
+        "GET",
+        "HEAD",
+        "OPTIONS",
+    ):
+        return JSONResponse(
+            status_code=403, content={"detail": "El token es de solo lectura"}
+        )
+    return await call_next(request)
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -231,6 +247,42 @@ def listar_auditoria_endpoint(
     if current_user["rol"] != "admin":
         raise HTTPException(status_code=403, detail="No autorizado")
     return auditoria.listar_auditoria(limit=limit, offset=offset)
+
+
+# Token de solo lectura del servidor MCP: solo admin, con sesión iniciada
+def _admin_para_token(request: Request) -> dict:
+    current_user = auth.obtener_usuario_desde_request(request)
+    if current_user["rol"] != "admin":
+        raise HTTPException(status_code=403, detail="No autorizado")
+    return current_user
+
+
+@app.post("/tokens")
+def emitir_token_endpoint(request: Request):
+    current_user = _admin_para_token(request)
+    nuevo = tokens_api.emitir(current_user["id_usuario"])
+    auditoria.registrar_accion(
+        current_user["id_usuario"],
+        "emitir_token",
+        "token_api",
+        nuevo["id_token"],
+        detalle=f"Token de {nuevo['alcance']} hasta {nuevo['fecha_expiracion']}",
+    )
+    return nuevo
+
+
+@app.delete("/tokens")
+def revocar_token_endpoint(request: Request):
+    current_user = _admin_para_token(request)
+    anulados = tokens_api.revocar(current_user["id_usuario"])
+    if anulados:
+        auditoria.registrar_accion(
+            current_user["id_usuario"],
+            "revocar_token",
+            "token_api",
+            detalle=f"Tokens anulados: {anulados}",
+        )
+    return {"anulados": anulados}
 
 
 # Catálogo de acciones del historial (filtros y etiquetas)
