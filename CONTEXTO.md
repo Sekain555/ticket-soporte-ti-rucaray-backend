@@ -422,7 +422,9 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 | `auditoria_eventos` como registro único, además de los feeds | Un solo lugar para consultar el historial de un usuario con filtros. Los feeds de ticket y mantención siguen siendo la línea de tiempo visible en cada detalle; el registro nuevo se escribe junto a ellos. `auditoria_admin` se mantiene aparte |
 | Disponibilidad calculada al consultar, no guardada en el ticket | El horario cambia y una marca guardada quedaría desactualizada; la card «Horarios laborales» decidirá si hace falta una marca histórica |
 
-### Integración MCP (definida, sin implementar)
+### Integración MCP (lectura implementada)
+
+El servidor vive en el repositorio `mcp-ticket` y se registra en Claude Code como `str` en el notebook del usuario; consulta esta API con el token de solo lectura.
 
 | Decisión | Razón |
 |---|---|
