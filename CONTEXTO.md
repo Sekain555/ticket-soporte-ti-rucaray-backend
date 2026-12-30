@@ -63,6 +63,7 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 | `mantencion_feed` | Registro de actividades de mantenciones |
 | `dispositivos` | Inventario de dispositivos informáticos |
 | `tipos_dispositivo` | Catálogo de tipos válidos de equipo (`nombre` único, `activo`). `dispositivos.tipo_equipo` sigue siendo VARCHAR y se valida contra este catálogo |
+| `tokens_api_usos` | Consultas hechas con token: `id_token`, ruta, ticket, código de respuesta y fecha |
 | `auditoria_admin` | Acciones administrativas: quién, qué acción, sobre qué entidad, detalle, cuándo |
 | `auditoria_eventos` | Historial de acciones de cada usuario sobre tickets, dispositivos y mantenciones: `id_usuario`, `accion`, `entidad_tipo`, `entidad_id`, `detalle` (máx. 500 caracteres), `fecha`. Índices por (usuario, fecha) y (entidad) |
 | `jornada_turnos` | Jornada única de STR: PK (`turno` dia/noche, `dia_semana`), `inicio`, `fin` (`HH:MM`). Sin filas de turno de día no hay jornada |
@@ -233,7 +234,9 @@ Toda operación de BD pasa por los repositories. `main.py` orquesta endpoints y 
 
 - Se envía en el encabezado `X-API-Key` y actúa como su dueño, con el rol vigente en BD.
 - Solo admite `GET`, `HEAD` y `OPTIONS`; cualquier otro método responde 403.
-- `POST /tokens` emite (y anula el anterior) y `DELETE /tokens` revoca. Solo admin con sesión iniciada.
+- `POST /tokens` emite (y anula el anterior) y `DELETE /tokens` revoca los propios. `GET /tokens`, `GET /tokens/{id}/usos` y `DELETE /tokens/{id}` los administran todos. Solo admin con sesión iniciada: con token responden 403.
+- Cada llamada con token se registra en `tokens_api_usos`, también las rechazadas por token vencido o anulado; un token desconocido no se registra.
+- Con 5 días o menos de vigencia (`DIAS_AVISO`), la respuesta lleva `X-Token-Dias-Restantes`.
 - En las rutas de tickets solo alcanza los de los sistemas configurados: los que nombran en «Dispositivo afectado» alguno de `SISTEMAS_ASISTENTE` (palabra completa, sin distinguir mayúsculas ni tildes). Solución temporal en `services/sistemas.py` hasta que el inventario registre sistemas. El resto de las rutas de consulta no tiene este límite.
 - Con token, `GET /tickets/` entrega por defecto los pendientes ordenados por fecha límite, y `GET /tickets/{id}` incluye `historial` y `cambios_estado`.
 
