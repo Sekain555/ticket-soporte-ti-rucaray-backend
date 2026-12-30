@@ -1,5 +1,7 @@
+import re
 from datetime import date, datetime
 from fastapi import FastAPI, HTTPException, Request, Query
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from mysql.connector import errors as mysql_errors
@@ -34,16 +36,42 @@ origins = [
 
 @app.middleware("http")
 async def token_api_solo_lectura(request: Request, call_next):
-    """Con un token de acceso no se puede modificar nada, en ningún endpoint."""
-    if request.headers.get(auth.HEADER_TOKEN_API) and request.method not in (
-        "GET",
-        "HEAD",
-        "OPTIONS",
-    ):
-        return JSONResponse(
+    """Con un token de acceso no se puede modificar nada, en ningún endpoint.
+
+    Cada consulta hecha con token queda registrada, y la respuesta avisa en
+    X-Token-Dias-Restantes cuando está por vencer.
+    """
+    token_api = request.headers.get(auth.HEADER_TOKEN_API)
+    if not token_api:
+        return await call_next(request)
+
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        respuesta = JSONResponse(
             status_code=403, content={"detail": "El token es de solo lectura"}
         )
-    return await call_next(request)
+    else:
+        respuesta = await call_next(request)
+
+    dias = getattr(request.state, "token_dias_restantes", None)
+    if dias is not None and dias <= tokens_api.DIAS_AVISO:
+        respuesta.headers["X-Token-Dias-Restantes"] = str(dias)
+
+    await run_in_threadpool(_registrar_uso_token, request, token_api, respuesta.status_code)
+    return respuesta
+
+
+def _registrar_uso_token(request: Request, token_api: str, codigo: int) -> None:
+    ruta = request.url.path
+    ticket = re.match(r"^/tickets/(\d+)", ruta)
+    if request.url.query:
+        ruta = f"{ruta}?{request.url.query}"
+    try:
+        tokens_api.registrar_uso(
+            token_api, ruta, int(ticket.group(1)) if ticket else None, codigo
+        )
+    except Exception as e:
+        # El registro no debe dejar sin respuesta a la consulta
+        print("Error al registrar el uso del token:", repr(e))
 
 
 app.add_middleware(
@@ -251,6 +279,8 @@ def listar_auditoria_endpoint(
 
 # Token de solo lectura del servidor MCP: solo admin, con sesión iniciada
 def _admin_para_token(request: Request) -> dict:
+    if request.headers.get(auth.HEADER_TOKEN_API):
+        raise HTTPException(status_code=403, detail="Requiere iniciar sesión")
     current_user = auth.obtener_usuario_desde_request(request)
     if current_user["rol"] != "admin":
         raise HTTPException(status_code=403, detail="No autorizado")
@@ -283,6 +313,34 @@ def revocar_token_endpoint(request: Request):
             detalle=f"Tokens anulados: {anulados}",
         )
     return {"anulados": anulados}
+
+
+@app.get("/tokens")
+def listar_tokens_endpoint(request: Request):
+    _admin_para_token(request)
+    return tokens_api.listar()
+
+
+@app.get("/tokens/{id_token}/usos")
+def listar_usos_token_endpoint(
+    id_token: int,
+    request: Request,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
+    _admin_para_token(request)
+    return tokens_api.listar_usos(id_token, limit=limit, offset=offset)
+
+
+@app.delete("/tokens/{id_token}")
+def revocar_un_token_endpoint(id_token: int, request: Request):
+    current_user = _admin_para_token(request)
+    if not tokens_api.revocar_por_id(id_token):
+        raise HTTPException(status_code=404, detail="No hay un token activo con ese número")
+    auditoria.registrar_accion(
+        current_user["id_usuario"], "revocar_token", "token_api", id_token
+    )
+    return {"anulados": 1}
 
 
 # Catálogo de acciones del historial (filtros y etiquetas)

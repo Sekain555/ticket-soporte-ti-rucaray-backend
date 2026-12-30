@@ -56,13 +56,15 @@ def _extraer_token_de_header(request: Request) -> str:
     return parts[1]
 
 
-def _payload_de_token_api(token_api: str) -> dict:
+def _payload_de_token_api(request: Request, token_api: str) -> dict:
     dueno = tokens_api.validar(token_api)
     if not dueno:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token de acceso inválido, vencido o anulado",
         )
+    # Lo usa el middleware para avisar del vencimiento en la respuesta
+    request.state.token_dias_restantes = int(dueno["dias_restantes"])
     return {
         "sub": str(dueno["id_usuario"]),
         "usuario": dueno["usuario"],
@@ -73,7 +75,7 @@ def _payload_de_token_api(token_api: str) -> dict:
 def obtener_payload(request: Request) -> dict:
     token_api = request.headers.get(HEADER_TOKEN_API)
     if token_api:
-        return _payload_de_token_api(token_api)
+        return _payload_de_token_api(request, token_api)
 
     token = _extraer_token_de_header(request)
     payload = verificar_token(token)

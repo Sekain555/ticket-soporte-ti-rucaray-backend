@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+- Cada consulta hecha con token queda registrada: dirección, ticket, fecha y resultado.
+- El admin puede listar los tokens, ver sus consultas y anular uno (`GET /tokens`, `GET /tokens/{id}/usos`, `DELETE /tokens/{id}`).
+- La respuesta avisa con `X-Token-Dias-Restantes` cuando al token le quedan 5 días o menos.
+
 ---
 
 ## [1.7.0] — 2026-12-30
